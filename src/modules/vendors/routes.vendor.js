@@ -131,6 +131,66 @@ router.get(
   })
 );
 
+// POST /vendor/services — add (or re-add) master-catalog categories to this vendor
+router.post(
+  '/services',
+  requireVendor,
+  asyncHandler(async (req, res) => {
+    const raw = (req.body || {}).category_ids;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      throw ApiError.badRequest('Please select at least one valid service category');
+    }
+    const ids = [];
+    for (const v of raw) {
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 1) {
+        throw ApiError.badRequest('Please select at least one valid service category');
+      }
+      if (!ids.includes(n)) ids.push(n);
+    }
+
+    const [cats] = await pool.query(
+      `SELECT c.id, c.name, c.status, c.price, c.image,
+              m.name AS module_name, m.code AS module_code
+         FROM service_categories c
+         JOIN service_modules m ON m.id = c.module_id
+        WHERE c.id IN (?) AND c.status = 1 AND m.status = 1`,
+      [ids]
+    );
+    if (cats.length !== ids.length) {
+      throw ApiError.notFound('Invalid or inactive service category ID');
+    }
+
+    const vendorId = req.user.vendor.id;
+    const [existing] = await pool.query(
+      'SELECT category_id FROM vendor_service_categories WHERE vendor_id = ? AND category_id IN (?)',
+      [vendorId, ids]
+    );
+    const linked = new Set(existing.map((r) => Number(r.category_id)));
+    const toAdd = ids.filter((id) => !linked.has(id));
+    for (const id of toAdd) {
+      await pool.query('INSERT IGNORE INTO vendor_service_categories (vendor_id, category_id) VALUES (?, ?)', [vendorId, id]);
+    }
+
+    const byId = new Map(cats.map((c) => [Number(c.id), c]));
+    const services = toAdd.map((id) => {
+      const c = byId.get(id);
+      return {
+        id: c.id,
+        name: c.name,
+        module_name: c.module_name,
+        module_code: c.module_code,
+        is_active: !!c.status,
+        base_price: c.price === null ? null : Number(c.price),
+        photo: toPublicUrl(c.image),
+      };
+    });
+
+    res.status(201);
+    sendSuccess(res, { added_count: services.length, services }, 'Services added successfully', 201);
+  })
+);
+
 router.put(
   '/profile',
   requireVendor,
