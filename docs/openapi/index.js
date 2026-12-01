@@ -9,6 +9,7 @@ const paths = {
   ...require('./paths/scrap'),
   ...require('./paths/customer'),
   ...require('./paths/vendor'),
+  ...require('./paths/vendor-services'),
   ...require('./paths/technician'),
   ...require('./paths/admin'),
 };

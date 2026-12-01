@@ -867,6 +867,18 @@ const components = {
         avg_rating: { type: 'number', nullable: true },
       },
     },
+    VendorAddedService: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer', example: 31 },
+        name: { type: 'string', example: 'Fabrication and Welding' },
+        module_name: { type: 'string', example: 'Home Improvement' },
+        module_code: { type: 'string', example: 'home_improvement' },
+        is_active: { type: 'boolean', description: 'service_categories.status (validated active on add)', example: true },
+        base_price: { type: 'number', nullable: true, example: 799 },
+        photo: { type: 'string', nullable: true, description: 'Absolute URL', example: 'https://v-com-server.onrender.com/uploads/categories/welding.jpg' },
+      },
+    },
     // ---- Scrap & Waste Management ----
     ScrapCategory: {
       type: 'object',
