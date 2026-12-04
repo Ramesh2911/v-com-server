@@ -346,6 +346,30 @@ const paths = {
     }),
     delete: admin({ summary: 'Delete offer', parameters: [{ $ref: '#/components/parameters/idPath' }], responses: { 200: noContent('Offer deleted') } }),
   },
+  '/admin/offers/departments': {
+    get: admin({
+      summary: 'List offer departments (customer items filter)',
+      responses: { 200: ok(null, [{ id: 1, name: 'Women', sort_order: 0, is_active: 1 }], 'Offer departments retrieved successfully') },
+    }),
+    post: admin({
+      summary: 'Create offer department',
+      requestBody: body({ type: 'object', required: ['name'], properties: { name: { type: 'string', example: 'Toys' }, sort_order: { type: 'integer', example: 4 }, is_active: { type: 'integer', enum: [0, 1] } } }),
+      responses: { 201: ok(null, { id: 5 }, 'Offer department created'), 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+  },
+  '/admin/offers/departments/{id}': {
+    put: admin({
+      summary: 'Update offer department',
+      parameters: [{ $ref: '#/components/parameters/idPath' }],
+      requestBody: body({ type: 'object', properties: { name: { type: 'string' }, sort_order: { type: 'integer' }, is_active: { type: 'integer', enum: [0, 1] } } }),
+      responses: { 200: ok(null, null, 'Offer department updated'), 404: { $ref: '#/components/responses/NotFound' }, 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+    delete: admin({
+      summary: 'Delete offer department',
+      parameters: [{ $ref: '#/components/parameters/idPath' }],
+      responses: { 200: ok(null, null, 'Offer department deleted'), 404: { $ref: '#/components/responses/NotFound' } },
+    }),
+  },
   '/admin/coupons': {
     get: admin({
       summary: 'List coupons',

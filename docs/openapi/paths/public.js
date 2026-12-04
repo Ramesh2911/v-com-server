@@ -97,8 +97,86 @@ const paths = {
   },
   '/offers': {
     get: {
-      tags: ['Public'], summary: 'Active-now offers', security: noSecurity,
-      responses: { 200: ok(null, [{ id: 1, title: '20% Off', discount_type: 'percent', discount_value: '20' }]) },
+      tags: ['Public'], summary: 'Approved & unexpired store offers (filter + paginate)', security: noSecurity,
+      description: 'Only APPROVED offers with valid_till >= today. Optional token accepted.',
+      parameters: [
+        { name: 'city', in: 'query', schema: { type: 'string' }, description: 'Exact city match' },
+        { name: 'category_id', in: 'query', schema: { type: 'string', enum: ['shopping', 'industrial', 'restaurants', 'beauty', 'wellness', 'travel', 'all'] } },
+        { name: 'search', in: 'query', schema: { type: 'string' }, description: 'store_name / discount_title / coupon_code' },
+        { $ref: '#/components/parameters/page' },
+        { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 100 } },
+      ],
+      responses: {
+        200: {
+          description: 'OK',
+          content: { 'application/json': { schema: { type: 'object', properties: {
+            success: { type: 'boolean' }, message: { type: 'string' },
+            data: { type: 'object', properties: {
+              items: { type: 'array', items: { $ref: '#/components/schemas/StoreOffer' } },
+              pagination: { type: 'object', properties: {
+                current_page: { type: 'integer', example: 1 }, total_pages: { type: 'integer', example: 1 },
+                total_items: { type: 'integer', example: 6 }, per_page: { type: 'integer', example: 20 },
+              } },
+            } },
+          } }, example: { success: true, message: 'Offers retrieved successfully', data: { items: [{ $ref: '#/components/schemas/StoreOffer' }], pagination: { current_page: 1, total_pages: 1, total_items: 1, per_page: 20 } } } } },
+        },
+      },
+    },
+  },
+  '/offers/categories': {
+    get: {
+      tags: ['Public'], summary: '6 offer categories with active offer counts', security: noSecurity,
+      responses: { 200: ok(null, [{ id: 'shopping', name: 'Shopping', subtitle: 'Fashion & Lifestyle', image: null, color: '#E11D48', bg_color: '#FCE7F3', active_offers_count: 12 }]) },
+    },
+  },
+  '/offers/cities': {
+    get: {
+      tags: ['Public'], summary: 'Cities that have active offers', security: noSecurity,
+      parameters: [{ name: 'query', in: 'query', schema: { type: 'string' }, description: 'City name search (e.g. man → Mangalore)' }],
+      responses: { 200: ok(null, ['Mangalore', 'Bangalore', 'Udupi', 'Kolkata']) },
+    },
+  },
+  '/offers/{id}': {
+    get: {
+      tags: ['Public'], summary: 'Offer detail with terms & store info', security: noSecurity,
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'off-101' } }],
+      responses: { 200: ok('#/components/schemas/StoreOfferDetail'), 404: { $ref: '#/components/responses/NotFound' } },
+    },
+  },
+  '/offers/{id}/items': {
+    get: {
+      tags: ['Public'], summary: 'Store offer items with department filter', security: noSecurity,
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'off-101' } },
+        { name: 'department', in: 'query', schema: { type: 'string', default: 'All' }, description: 'All | Women | Men | Kids | Home (from /admin/offers/departments)' },
+      ],
+      responses: {
+        200: {
+          description: 'OK',
+          content: { 'application/json': { schema: { type: 'object', properties: {
+            success: { type: 'boolean' }, message: { type: 'string' },
+            departments: { type: 'array', items: { type: 'string' }, example: ['All', 'Women', 'Men', 'Kids', 'Home'] },
+            data: { type: 'array', items: { $ref: '#/components/schemas/OfferItem' } },
+          } }, example: { success: true, message: 'Vendor offer items retrieved successfully', departments: ['All', 'Women', 'Men', 'Kids', 'Home'], data: [{ id: 'item-1', name: 'Exclusive Collection Jacket', item_category: 'Women', offer_price: '₹1,499', original_price: '₹2,499', image_url: 'https://…' }] } } },
+        },
+        404: { $ref: '#/components/responses/NotFound' },
+      },
+    },
+  },
+  '/offers/{id}/claim': {
+    post: {
+      tags: ['Public'], summary: 'Track coupon copy / shop now / vendor redirect', security: noSecurity,
+      description: 'Token optional — user_id saved when provided.',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'off-101' } }],
+      requestBody: body({ type: 'object', required: ['action'], properties: {
+        action: { type: 'string', enum: ['coupon_copy', 'shop_now', 'vendor_redirect'] },
+        coupon_code: { type: 'string', example: 'VCOM40' },
+      } }),
+      responses: {
+        200: ok(null, { offer_id: 'off-101', coupon_code: 'VCOM40', vendor_url: 'https://vcom.vendor.store/stylehub', activated_at: '2026-12-01T15:30:00.000Z' }, 'Offer coupon activated successfully'),
+        400: { $ref: '#/components/responses/ValidationError' },
+        404: { $ref: '#/components/responses/NotFound' },
+      },
     },
   },
   '/coupons/validate': {

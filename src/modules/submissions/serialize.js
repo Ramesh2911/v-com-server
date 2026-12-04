@@ -105,16 +105,54 @@ const serializeEvent = (r) => ({
   admin_remark: r.admin_remark,
 });
 
+/* valid_till may be '2026-12-20' | '20 Dec 2026' | '20/12/2026' → y/m/d or null */
+const OFFER_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const parseOfferDate = (raw) => {
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if (m) return { y: +m[1], mo: +m[2], d: +m[3] };
+  m = /^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})$/.exec(s);
+  if (m) {
+    const mi = OFFER_MONTHS.indexOf(m[2].slice(0, 3).toLowerCase());
+    if (mi >= 0) return { y: +m[3], mo: mi + 1, d: +m[1] };
+  }
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  if (m) return { y: +m[3], mo: +m[2], d: +m[1] };
+  return null;
+};
+
+/* APPROVED + past valid_till → EXPIRED (doc lifecycle rule) */
+const offerStatus = (r) => {
+  if (r.request_status !== 'APPROVED') return r.request_status;
+  const p = parseOfferDate(r.valid_till);
+  if (!p) return 'APPROVED';
+  const now = new Date();
+  const today = { y: now.getFullYear(), mo: now.getMonth() + 1, d: now.getDate() };
+  const a = p.y * 10000 + p.mo * 100 + p.d;
+  const b = today.y * 10000 + today.mo * 100 + today.d;
+  return a < b ? 'EXPIRED' : 'APPROVED';
+};
+
 const serializeOffer = (r) => ({
   id: `${MODULES.OFFER.prefix}${r.id}`,
   store_name: r.store_name,
   category: r.category,
+  category_id: r.category_id || null,
+  city: r.city || null,
   discount_title: r.discount_title,
   discount_subtitle: r.discount_subtitle,
   coupon_code: r.coupon_code,
   valid_till: r.valid_till,
   location: r.location,
   description: r.description,
+  terms: parseJson(r.terms, []),
+  gradient_start: r.gradient_start || null,
+  gradient_end: r.gradient_end || null,
+  vendor_url: r.vendor_url || null,
+  address: r.address || null,
+  phone: r.phone || null,
+  is_verified: yn(r.is_verified),
   items: parseJson(r.items, []),
   image_url: toPublicUrl(r.image_url),
   status: r.request_status,
@@ -379,6 +417,8 @@ module.exports = {
   serializeSos,
   serializeEvent,
   serializeOffer,
+  offerStatus,
+  parseOfferDate,
   serializeHr,
   serializeRoom,
   serializeStay,

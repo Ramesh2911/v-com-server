@@ -195,6 +195,88 @@ offers.delete(
   })
 );
 
+// ============================== OFFER DEPARTMENTS (customer items filter) ==============================
+
+offers.get(
+  '/departments',
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query('SELECT id, name, sort_order, is_active FROM offer_departments ORDER BY sort_order, id');
+    sendSuccess(res, rows, 'Offer departments retrieved successfully');
+  })
+);
+
+offers.post(
+  '/departments',
+  requirePermission('offers.manage'),
+  asyncHandler(async (req, res) => {
+    const b = req.body || {};
+    const name = String(b.name || '').trim();
+    if (!name) throw ApiError.badRequest('name is required');
+    if (name.length > 60) throw ApiError.badRequest('name must be 60 characters or fewer');
+    const [[dup]] = await pool.query('SELECT id FROM offer_departments WHERE name = ?', [name]);
+    if (dup) throw ApiError.conflict('Department already exists');
+    const sortOrder = b.sort_order === undefined || b.sort_order === '' ? 0 : Number(b.sort_order);
+    if (!Number.isInteger(sortOrder)) throw ApiError.badRequest('sort_order must be an integer');
+    const isActive = b.is_active === undefined || b.is_active === '' ? 1 : Number(b.is_active) ? 1 : 0;
+    const [result] = await pool.query(
+      'INSERT INTO offer_departments (name, sort_order, is_active) VALUES (?,?,?)',
+      [name, sortOrder, isActive]
+    );
+    await writeAudit({ actor: req.user, action: 'offer_department.create', entity: 'offer_departments', entityId: result.insertId, req });
+    sendSuccess(res, { id: result.insertId }, 'Offer department created', 201);
+  })
+);
+
+offers.put(
+  '/departments/:id',
+  requirePermission('offers.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const [rows] = await pool.query('SELECT * FROM offer_departments WHERE id = ?', [id]);
+    if (!rows.length) throw ApiError.notFound('Department not found');
+    const b = req.body || {};
+    const sets = [];
+    const vals = [];
+    if ('name' in b) {
+      const name = String(b.name || '').trim();
+      if (!name) throw ApiError.badRequest('name is required');
+      if (name.length > 60) throw ApiError.badRequest('name must be 60 characters or fewer');
+      const [[dup]] = await pool.query('SELECT id FROM offer_departments WHERE name = ? AND id != ?', [name, id]);
+      if (dup) throw ApiError.conflict('Department already exists');
+      sets.push('name = ?');
+      vals.push(name);
+    }
+    if ('sort_order' in b && b.sort_order !== '' && b.sort_order !== null) {
+      const sortOrder = Number(b.sort_order);
+      if (!Number.isInteger(sortOrder)) throw ApiError.badRequest('sort_order must be an integer');
+      sets.push('sort_order = ?');
+      vals.push(sortOrder);
+    }
+    if ('is_active' in b && b.is_active !== '' && b.is_active !== null) {
+      sets.push('is_active = ?');
+      vals.push(Number(b.is_active) ? 1 : 0);
+    }
+    if (sets.length) {
+      await pool.query(`UPDATE offer_departments SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+    }
+    await writeAudit({ actor: req.user, action: 'offer_department.update', entity: 'offer_departments', entityId: id, req });
+    sendSuccess(res, null, 'Offer department updated');
+  })
+);
+
+offers.delete(
+  '/departments/:id',
+  requirePermission('offers.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const [rows] = await pool.query('SELECT id FROM offer_departments WHERE id = ?', [id]);
+    if (!rows.length) throw ApiError.notFound('Department not found');
+    await pool.query('DELETE FROM offer_departments WHERE id = ?', [id]);
+    await writeAudit({ actor: req.user, action: 'offer_department.delete', entity: 'offer_departments', entityId: id, req });
+    sendSuccess(res, null, 'Offer department deleted');
+  })
+);
+
 // ============================== COUPONS ==============================
 
 coupons.use(authMiddleware, requirePermission('offers.view'));

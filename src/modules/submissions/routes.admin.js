@@ -103,6 +103,8 @@ router.patch('/:module/:id', asyncHandler(async (req, res) => {
     await pool.query('UPDATE events SET status = ? WHERE id = ?', [status === 'APPROVED' ? 1 : 0, pk]);
   } else if (mod === 'STAY_BOOKING') {
     await pool.query('UPDATE hotel_properties SET status = ? WHERE id = ?', [status === 'APPROVED' ? 'active' : 'inactive', pk]);
+  } else if (mod === 'OFFER') {
+    await pool.query('UPDATE vendor_offers SET is_verified = ? WHERE id = ?', [status === 'APPROVED' ? 1 : 0, pk]);
   }
 
   await writeAudit({
