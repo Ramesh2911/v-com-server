@@ -13,6 +13,7 @@ const {
   serializeSos,
   serializeEvent,
   serializeOffer,
+  offerStatus,
   serializeHr,
   serializeStay,
   serializeAdm,
@@ -277,7 +278,7 @@ router.get('/offers', requireVendor, asyncHandler(async (req, res) => {
     'SELECT * FROM vendor_offers WHERE vendor_id = ? ORDER BY created_at DESC, id DESC',
     [req.user.vendor.id]
   );
-  sendSuccess(res, rows.map(serializeOffer), 'Offers fetched');
+  sendSuccess(res, rows.map((r) => ({ ...serializeOffer(r), status: offerStatus(r) })), 'Offers fetched');
 }));
 
 router.post('/offers', requireVendor, vendorPhotoUpload.any(), asyncHandler(async (req, res) => {
@@ -293,13 +294,30 @@ router.post('/offers', requireVendor, vendorPhotoUpload.any(), asyncHandler(asyn
   const items = cleanArray(b.items, 'items', { required: true, max: 50, objects: true });
   const image_url = await firstPhoto(req, 'offers');
 
+  /* doc extras (optional — customer offers module) */
+  const category_id = cleanStr(b.category_id, 'category_id', { max: 20 });
+  if (category_id) {
+    const [[cat]] = await pool.query('SELECT id FROM offer_categories WHERE id = ?', [category_id]);
+    if (!cat) throw ApiError.badRequest('category_id must be one of: shopping, industrial, restaurants, beauty, wellness, travel');
+  }
+  const city = cleanStr(b.city, 'city', { max: 100 });
+  const terms = cleanArray(b.terms, 'terms', { max: 10 });
+  const gradient_start = cleanColor(b.gradient_start, 'gradient_start');
+  const gradient_end = cleanColor(b.gradient_end, 'gradient_end');
+  const vendor_url = cleanStr(b.vendor_url, 'vendor_url', { max: 300 });
+  const address = cleanStr(b.address, 'address', { max: 300 });
+  const phone = cleanPhone(b.phone, 'phone');
+
   const [result] = await pool.query(
     `INSERT INTO vendor_offers
        (vendor_id, store_name, category, discount_title, discount_subtitle, coupon_code,
-        valid_till, location, description, items, image_url, request_status)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING_ADMIN')`,
+        valid_till, location, description, items, image_url, request_status,
+        category_id, city, terms, gradient_start, gradient_end, vendor_url, address, phone)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING_ADMIN',?,?,?,?,?,?,?,?)`,
     [req.user.vendor.id, store_name, category, discount_title, discount_subtitle, coupon_code,
-     valid_till, location, description, JSON.stringify(items), image_url]
+     valid_till, location, description, JSON.stringify(items), image_url,
+     category_id, city, terms.length ? JSON.stringify(terms) : null,
+     gradient_start, gradient_end, vendor_url, address, phone]
   );
   const [[row]] = await pool.query('SELECT * FROM vendor_offers WHERE id = ?', [result.insertId]);
   await audit(req, 'vendor_post.create', 'vendor_offers', row.id);
