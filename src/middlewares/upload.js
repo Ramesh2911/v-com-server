@@ -209,6 +209,30 @@ const uploadScrapPhoto = async (file) => {
   return toPublicUrl(`scrap/${filename}`);
 };
 
+// ---- Vendor submission photos (single image -> Cloudinary, local uploads/<subfolder> fallback) ----
+const vendorPhotoUpload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: imageFileFilter,
+  limits: { fileSize: env.upload.maxImageSizeMb * 1024 * 1024, files: 1 },
+});
+
+const uploadVendorPhoto = async (file, subfolder = 'vendor') => {
+  if (!file) return null;
+  if (cloudinaryConfigured) {
+    try {
+      const result = await uploadBufferToCloudinary(file);
+      return result.secure_url;
+    } catch (err) {
+      throw ApiError.internal(`Cloudinary upload failed: ${err.message}`);
+    }
+  }
+  const dest = ensureDir(path.join(UPLOAD_ROOT, subfolder));
+  const ext = path.extname(file.originalname || '').toLowerCase().slice(0, 10) || '.jpg';
+  const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}${ext}`;
+  fs.writeFileSync(path.join(dest, filename), file.buffer);
+  return toPublicUrl(`${subfolder}/${filename}`);
+};
+
 module.exports = {
   UPLOAD_ROOT,
   requestUpload,
@@ -225,6 +249,8 @@ module.exports = {
   uploadSosPhoto,
   scrapPhotoUpload,
   uploadScrapPhoto,
+  vendorPhotoUpload,
+  uploadVendorPhoto,
   classifyFileType,
   toPublicUrl,
 };

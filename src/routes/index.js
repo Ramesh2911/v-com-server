@@ -29,6 +29,7 @@ router.use('/customer/job-applications', require('../modules/hr/routes.applicati
 // Vendor app
 router.use('/vendor', require('../modules/vendors/routes.vendor'));
 router.use('/vendor', require('../modules/vendors/routes.vendor.tech'));
+router.use('/vendor', require('../modules/submissions/routes.vendor'));
 router.use('/vendor', require('../modules/vendors/routes.bookings'));
 router.use('/vendor', require('../modules/requests/routes.vendor'));
 router.use('/vendor', require('../modules/quotations/routes.vendor'));
@@ -67,6 +68,7 @@ router.use('/admin/staff', require('../modules/users/routes.staff'));
 router.use('/admin/support', require('../modules/support/routes.admin'));
 router.use('/admin/audit', require('../modules/audit/routes'));
 router.use('/admin/settings', require('../modules/settings/routes'));
+router.use('/admin/post-requests', require('../modules/submissions/routes.admin'));
 
 module.exports = router;
 
