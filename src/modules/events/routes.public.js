@@ -33,7 +33,16 @@ const weekendWindow = (today) => {
 
 const toIso = (dateStr, timeStr) => {
   if (!dateStr) return null;
-  return new Date(`${dateStr}T${timeStr || '00:00:00'}+05:30`).toISOString();
+  let t = String(timeStr || '00:00:00').trim();
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)?$/i.exec(t);
+  if (m) {
+    let hh = Number(m[1]);
+    const ap = (m[4] || '').toUpperCase();
+    if (ap === 'PM' && hh < 12) hh += 12;
+    if (ap === 'AM' && hh === 12) hh = 0;
+    t = `${String(hh).padStart(2, '0')}:${m[2]}:${m[3] || '00'}`;
+  }
+  return new Date(`${dateStr}T${t}+05:30`).toISOString();
 };
 
 const DATE_TYPES = new Set(['all', 'today', 'tomorrow', 'this_weekend', 'this_month', 'custom']);

@@ -10,6 +10,7 @@ const paths = {
   ...require('./paths/customer'),
   ...require('./paths/vendor'),
   ...require('./paths/vendor-services'),
+  ...require('./paths/vendor-submissions'),
   ...require('./paths/technician'),
   ...require('./paths/admin'),
 };
@@ -25,6 +26,7 @@ const tags = [
   { name: 'ScrapWaste', description: 'Scrap & Waste Management — categories, pickup slots, doorstep request, track, my pickups, cancel' },
   { name: 'Customer', description: 'Customer app (requests, addresses, HR, support, reviews)' },
   { name: 'Vendor', description: 'Vendor app (profile, technicians, quotations, jobs, bookings)' },
+  { name: 'VendorPosts', description: 'Vendor post management — SOS, events, offers, HR jobs, stays, admissions, legal, scrap + unified post-requests tracker (doc sections 9-15)' },
   { name: 'Technician', description: 'Field technician app (jobs, attendance, earnings, location)' },
   { name: 'Admin', description: 'Web admin — dashboard, requests, jobs, services, payouts, HR, reports, settings' },
 ];
