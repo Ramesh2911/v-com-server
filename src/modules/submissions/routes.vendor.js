@@ -5,7 +5,7 @@ const ApiError = require('../../utils/ApiError');
 const { sendSuccess } = require('../../utils/response');
 const { writeAudit } = require('../../utils/audit');
 const { authMiddleware } = require('../../middlewares/auth');
-const { vendorPhotoUpload, uploadVendorPhoto } = require('../../middlewares/upload');
+const { vendorPhotoUpload, vendorPhotosUpload, uploadVendorPhoto } = require('../../middlewares/upload');
 const { HOTEL_CATEGORIES, CATEGORY_IDS } = require('../hotel/categories.const');
 const {
   MODULES,
@@ -168,6 +168,13 @@ const firstPhoto = async (req, folder) => {
   return f ? uploadVendorPhoto(f, folder) : null;
 };
 
+// multi-image: upload ALL files (order preserved) — returns array of urls
+const uploadVendorPhotos = async (req, folder) => {
+  const urls = [];
+  for (const f of req.files || []) urls.push(await uploadVendorPhoto(f, folder));
+  return urls;
+};
+
 const ownRow = async (table, id, vendorId, notFoundMsg) => {
   const [rows] = await pool.query(`SELECT * FROM \`${table}\` WHERE id = ? AND vendor_id = ?`, [id, vendorId]);
   if (!rows.length) throw ApiError.notFound(notFoundMsg);
@@ -281,7 +288,7 @@ router.get('/offers', requireVendor, asyncHandler(async (req, res) => {
   sendSuccess(res, rows.map((r) => ({ ...serializeOffer(r), status: offerStatus(r) })), 'Offers fetched');
 }));
 
-router.post('/offers', requireVendor, vendorPhotoUpload.any(), asyncHandler(async (req, res) => {
+router.post('/offers', requireVendor, vendorPhotosUpload.any(), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const store_name = cleanStr(b.store_name, 'store_name', { required: true, max: 200 });
   const category = cleanStr(b.category, 'category', { required: true, max: 100 });
@@ -292,7 +299,8 @@ router.post('/offers', requireVendor, vendorPhotoUpload.any(), asyncHandler(asyn
   const location = cleanStr(b.location, 'location', { required: true, max: 200 });
   const description = cleanStr(b.description, 'description', { required: true, max: 5000 });
   const items = cleanArray(b.items, 'items', { required: true, max: 50, objects: true });
-  const image_url = await firstPhoto(req, 'offers');
+  const images = await uploadVendorPhotos(req, 'offers'); // up to 5, order preserved
+  const image_url = images[0] || null; // cover = first image
 
   /* doc extras (optional — customer offers module) */
   const category_id = cleanStr(b.category_id, 'category_id', { max: 20 });
@@ -311,11 +319,12 @@ router.post('/offers', requireVendor, vendorPhotoUpload.any(), asyncHandler(asyn
   const [result] = await pool.query(
     `INSERT INTO vendor_offers
        (vendor_id, store_name, category, discount_title, discount_subtitle, coupon_code,
-        valid_till, location, description, items, image_url, request_status,
+        valid_till, location, description, items, image_url, images, request_status,
         category_id, city, terms, gradient_start, gradient_end, vendor_url, address, phone)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING_ADMIN',?,?,?,?,?,?,?,?)`,
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'PENDING_ADMIN',?,?,?,?,?,?,?,?)`,
     [req.user.vendor.id, store_name, category, discount_title, discount_subtitle, coupon_code,
      valid_till, location, description, JSON.stringify(items), image_url,
+     images.length ? JSON.stringify(images) : null,
      category_id, city, terms.length ? JSON.stringify(terms) : null,
      gradient_start, gradient_end, vendor_url, address, phone]
   );

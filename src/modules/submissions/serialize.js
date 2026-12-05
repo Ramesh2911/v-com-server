@@ -134,6 +134,13 @@ const offerStatus = (r) => {
   return a < b ? 'EXPIRED' : 'APPROVED';
 };
 
+// images JSON column → public urls array; fallback: [image_url] for pre-upgrade rows
+const parseImages = (r) => {
+  const arr = parseJson(r.images, []);
+  if (Array.isArray(arr) && arr.length) return arr.map((u) => toPublicUrl(u)).filter(Boolean);
+  return r.image_url ? [toPublicUrl(r.image_url)] : [];
+};
+
 const serializeOffer = (r) => ({
   id: `${MODULES.OFFER.prefix}${r.id}`,
   store_name: r.store_name,
@@ -155,6 +162,7 @@ const serializeOffer = (r) => ({
   is_verified: yn(r.is_verified),
   items: parseJson(r.items, []),
   image_url: toPublicUrl(r.image_url),
+  images: parseImages(r),
   status: r.request_status,
   rejection_reason: r.rejection_reason,
   admin_remark: r.admin_remark,
@@ -417,6 +425,7 @@ module.exports = {
   serializeSos,
   serializeEvent,
   serializeOffer,
+  parseImages,
   offerStatus,
   parseOfferDate,
   serializeHr,

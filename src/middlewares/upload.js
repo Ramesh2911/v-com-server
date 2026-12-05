@@ -216,6 +216,13 @@ const vendorPhotoUpload = multer({
   limits: { fileSize: env.upload.maxImageSizeMb * 1024 * 1024, files: 1 },
 });
 
+// ---- Vendor multi-image submissions (offers gallery: up to 5 images) ----
+const vendorPhotosUpload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: imageFileFilter,
+  limits: { fileSize: env.upload.maxImageSizeMb * 1024 * 1024, files: 5 },
+});
+
 const uploadVendorPhoto = async (file, subfolder = 'vendor') => {
   if (!file) return null;
   if (cloudinaryConfigured) {
@@ -250,6 +257,7 @@ module.exports = {
   scrapPhotoUpload,
   uploadScrapPhoto,
   vendorPhotoUpload,
+  vendorPhotosUpload,
   uploadVendorPhoto,
   classifyFileType,
   toPublicUrl,

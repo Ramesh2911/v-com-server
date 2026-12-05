@@ -5,7 +5,7 @@ const ApiError = require('../../utils/ApiError');
 const { sendSuccess } = require('../../utils/response');
 const { toPublicUrl } = require('../../middlewares/upload');
 const { optionalAuth } = require('../../middlewares/auth');
-const { parseOfferDate } = require('../submissions/serialize');
+const { parseOfferDate, parseImages } = require('../submissions/serialize');
 
 const offers = express.Router();
 const coupons = express.Router();
@@ -62,6 +62,7 @@ const offerListItem = (r, items) => {
     coupon_code: r.coupon_code,
     terms: parseTerms(r.terms),
     image_url: toPublicUrl(r.image_url),
+    images: parseImages(r),
     gradient_start: r.gradient_start || null,
     gradient_end: r.gradient_end || null,
     is_verified: Boolean(Number(r.is_verified)),
