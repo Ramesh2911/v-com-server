@@ -370,6 +370,33 @@ const paths = {
       responses: { 200: ok(null, null, 'Offer department deleted'), 404: { $ref: '#/components/responses/NotFound' } },
     }),
   },
+
+  // ================= ADMISSIONS CATEGORIES =================
+  '/admin/admissions/categories': {
+    get: {
+      tags: ['Admin'], summary: 'List admission categories (auth optional — filter pills load here)', security: [],
+      responses: { 200: ok(null, [{ id: 'cat-engineering', name: 'Engineering', slug: 'engineering', sort_order: 0, is_active: true, institutes_count: 3 }], 'Admission categories retrieved from admin panel') },
+    },
+    post: admin({
+      summary: 'Create admission category',
+      requestBody: body({ type: 'object', required: ['name'], properties: { name: { type: 'string', example: 'Medical' }, sort_order: { type: 'integer', example: 1 }, is_active: { type: 'boolean', example: true } } }),
+      responses: { 201: ok(null, { id: 'cat-medical' }, 'Admission category created'), 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+  },
+  '/admin/admissions/categories/{id}': {
+    patch: admin({
+      summary: 'Update admission category',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'cat-engineering' } }],
+      requestBody: body({ type: 'object', properties: { name: { type: 'string' }, sort_order: { type: 'integer' }, is_active: { type: 'boolean' } } }),
+      responses: { 200: ok(null, null, 'Admission category updated'), 404: { $ref: '#/components/responses/NotFound' }, 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+    delete: admin({
+      summary: 'Delete admission category',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'cat-engineering' } }],
+      responses: { 200: ok(null, null, 'Admission category deleted'), 404: { $ref: '#/components/responses/NotFound' } },
+    }),
+  },
+
   '/admin/coupons': {
     get: admin({
       summary: 'List coupons',
