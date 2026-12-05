@@ -241,4 +241,117 @@ router.get('/stats', asyncHandler(async (req, res) => {
   }, 'Scrap stats fetched successfully');
 }));
 
+/* ============ PICKUP SLOTS (weight / pickup type / time slot masters) ============ */
+
+const SLOT_TYPES = ['WEIGHT', 'PICKUP_TYPE', 'TIME_SLOT'];
+
+const slotOut = (r) => ({
+  id: r.id,
+  slot_type: r.slot_type,
+  value: r.value,
+  title: r.title,
+  description: r.description,
+  sort_order: Number(r.sort_order),
+  is_active: Boolean(Number(r.is_active)),
+});
+
+router.get('/pickup-slots', asyncHandler(async (req, res) => {
+  const where = [];
+  const params = [];
+  if (req.query.type) {
+    const t = String(req.query.type).toUpperCase();
+    if (!SLOT_TYPES.includes(t)) throw ApiError.badRequest('type must be WEIGHT, PICKUP_TYPE or TIME_SLOT');
+    where.push('slot_type = ?');
+    params.push(t);
+  }
+  const [rows] = await pool.query(
+    `SELECT * FROM scrap_pickup_slots
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY slot_type, sort_order, id`,
+    params
+  );
+  sendSuccess(res, rows.map(slotOut), 'Pickup slots retrieved successfully');
+}));
+
+router.post('/pickup-slots', requirePermission('scrap.manage'), asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const slotType = String(b.slot_type || '').toUpperCase();
+  if (!SLOT_TYPES.includes(slotType)) throw ApiError.badRequest('slot_type must be WEIGHT, PICKUP_TYPE or TIME_SLOT');
+  const value = String(b.value || '').trim();
+  if (!value) throw ApiError.badRequest('value is required');
+  if (value.length > 80) throw ApiError.badRequest('value must be 80 characters or fewer');
+  const title = String(b.title || '').trim().slice(0, 80) || null;
+  const description = String(b.description || '').trim().slice(0, 160) || null;
+  const sortOrder = b.sort_order === undefined || b.sort_order === '' ? 0 : Number(b.sort_order);
+  if (!Number.isInteger(sortOrder)) throw ApiError.badRequest('sort_order must be an integer');
+  const isActive = b.is_active === undefined || b.is_active === '' ? 1 : Number(b.is_active) ? 1 : 0;
+  const [[dup]] = await pool.query(
+    'SELECT id FROM scrap_pickup_slots WHERE slot_type = ? AND value = ?',
+    [slotType, value]
+  );
+  if (dup) throw ApiError.conflict('Slot already exists for this type');
+  const [result] = await pool.query(
+    'INSERT INTO scrap_pickup_slots (slot_type, value, title, description, sort_order, is_active) VALUES (?,?,?,?,?,?)',
+    [slotType, value, title, description, sortOrder, isActive]
+  );
+  await writeAudit({ actor: req.user, action: 'scrap_pickup_slot.create', entity: 'scrap_pickup_slots', entityId: result.insertId, req });
+  sendSuccess(res, { id: result.insertId }, 'Pickup slot created', 201);
+}));
+
+router.patch('/pickup-slots/:id', requirePermission('scrap.manage'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) throw ApiError.badRequest('Valid id required');
+  const [rows] = await pool.query('SELECT * FROM scrap_pickup_slots WHERE id = ?', [id]);
+  if (!rows.length) throw ApiError.notFound('Pickup slot not found');
+  const existing = rows[0];
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  if ('value' in b) {
+    const value = String(b.value || '').trim();
+    if (!value) throw ApiError.badRequest('value is required');
+    if (value.length > 80) throw ApiError.badRequest('value must be 80 characters or fewer');
+    const [[dup]] = await pool.query(
+      'SELECT id FROM scrap_pickup_slots WHERE slot_type = ? AND value = ? AND id != ?',
+      [existing.slot_type, value, id]
+    );
+    if (dup) throw ApiError.conflict('Slot already exists for this type');
+    sets.push('value = ?');
+    vals.push(value);
+  }
+  if ('title' in b) {
+    sets.push('title = ?');
+    vals.push(b.title !== null && b.title !== '' ? String(b.title).trim().slice(0, 80) : null);
+  }
+  if ('description' in b) {
+    sets.push('description = ?');
+    vals.push(b.description !== null && b.description !== '' ? String(b.description).trim().slice(0, 160) : null);
+  }
+  if ('sort_order' in b && b.sort_order !== '' && b.sort_order !== null) {
+    const sortOrder = Number(b.sort_order);
+    if (!Number.isInteger(sortOrder)) throw ApiError.badRequest('sort_order must be an integer');
+    sets.push('sort_order = ?');
+    vals.push(sortOrder);
+  }
+  if ('is_active' in b && b.is_active !== '' && b.is_active !== null) {
+    sets.push('is_active = ?');
+    vals.push(Number(b.is_active) ? 1 : 0);
+  }
+  if (sets.length) {
+    await pool.query(`UPDATE scrap_pickup_slots SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+  }
+  await writeAudit({ actor: req.user, action: 'scrap_pickup_slot.update', entity: 'scrap_pickup_slots', entityId: id, req });
+  sendSuccess(res, null, 'Pickup slot updated');
+}));
+
+router.delete('/pickup-slots/:id', requirePermission('scrap.manage'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) throw ApiError.badRequest('Valid id required');
+  const [rows] = await pool.query('SELECT id FROM scrap_pickup_slots WHERE id = ?', [id]);
+  if (!rows.length) throw ApiError.notFound('Pickup slot not found');
+  await pool.query('DELETE FROM scrap_pickup_slots WHERE id = ?', [id]);
+  await writeAudit({ actor: req.user, action: 'scrap_pickup_slot.delete', entity: 'scrap_pickup_slots', entityId: id, req });
+  sendSuccess(res, null, 'Pickup slot deleted');
+}));
+
 module.exports = router;

@@ -366,6 +366,40 @@ const components = {
         applied_at: { type: 'string', format: 'date-time', example: '2026-12-01T16:00:00.000Z' },
       },
     },
+    OfferCategory: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Slug of name', example: 'shopping' },
+        name: { type: 'string', example: 'Shopping' },
+        subtitle: { type: 'string', nullable: true, example: 'Fashion & Lifestyle' },
+        image: { type: 'string', nullable: true },
+        color: { type: 'string', nullable: true, example: '#E11D48' },
+        bg_color: { type: 'string', nullable: true, example: '#FCE7F3' },
+        sort_order: { type: 'integer', example: 0 },
+        active_offers_count: { type: 'integer', example: 3 },
+      },
+    },
+    InstituteType: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer', example: 1 },
+        name: { type: 'string', example: 'Government' },
+        sort_order: { type: 'integer', example: 0 },
+        is_active: { type: 'boolean', example: true },
+      },
+    },
+    ScrapPickupSlot: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer', example: 1 },
+        slot_type: { type: 'string', enum: ['WEIGHT', 'PICKUP_TYPE', 'TIME_SLOT'], example: 'WEIGHT' },
+        value: { type: 'string', example: '< 15 kg (Light)' },
+        title: { type: 'string', nullable: true, example: 'Doorstep Pickup' },
+        description: { type: 'string', nullable: true, example: 'Homes, Flats & Apartments' },
+        sort_order: { type: 'integer', example: 0 },
+        is_active: { type: 'boolean', example: true },
+      },
+    },
     Coupon: {
       type: 'object',
       properties: {

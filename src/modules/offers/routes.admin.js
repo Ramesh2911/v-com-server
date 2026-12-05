@@ -277,6 +277,131 @@ offers.delete(
   })
 );
 
+// ============================== OFFER CATEGORIES ==============================
+
+const catSlug = (s) =>
+  String(s).toLowerCase().trim().replace(/&/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+offers.get(
+  '/categories',
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query(
+      `SELECT oc.id, oc.name, oc.subtitle, oc.image, oc.color, oc.bg_color, oc.sort_order,
+              (SELECT COUNT(*) FROM vendor_offers v
+                WHERE v.category_id = oc.id AND v.request_status = 'APPROVED'
+                  AND COALESCE(DATE(v.valid_till), STR_TO_DATE(v.valid_till, '%d %b %Y'), STR_TO_DATE(v.valid_till, '%d/%m/%Y')) >= CURDATE()) AS active_offers_count
+         FROM offer_categories oc
+        ORDER BY oc.sort_order, oc.id`
+    );
+    sendSuccess(
+      res,
+      rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        subtitle: r.subtitle,
+        image: toPublicUrl(r.image),
+        color: r.color,
+        bg_color: r.bg_color,
+        sort_order: Number(r.sort_order),
+        active_offers_count: Number(r.active_offers_count),
+      })),
+      'Offer categories retrieved successfully'
+    );
+  })
+);
+
+offers.post(
+  '/categories',
+  requirePermission('offers.manage'),
+  cloudinaryUpload.single('image'),
+  asyncHandler(async (req, res) => {
+    const b = req.body || {};
+    const name = String(b.name || '').trim();
+    if (!name) throw ApiError.badRequest('name is required');
+    if (name.length > 100) throw ApiError.badRequest('name must be 100 characters or fewer');
+    const id = catSlug(name);
+    if (!id) throw ApiError.badRequest('name must contain letters or numbers');
+    const [[dup]] = await pool.query('SELECT id FROM offer_categories WHERE id = ?', [id]);
+    if (dup) throw ApiError.conflict('Category already exists');
+    const subtitle = b.subtitle !== undefined && b.subtitle !== null ? String(b.subtitle).trim().slice(0, 160) || null : null;
+    const color = b.color !== undefined && b.color !== null ? String(b.color).trim().slice(0, 10) || null : null;
+    const bgColor = b.bg_color !== undefined && b.bg_color !== null ? String(b.bg_color).trim().slice(0, 10) || null : null;
+    const sortOrder = b.sort_order === undefined || b.sort_order === '' ? 0 : Number(b.sort_order);
+    if (!Number.isInteger(sortOrder)) throw ApiError.badRequest('sort_order must be an integer');
+    const image = await cloudinaryImage(req, res);
+    await pool.query(
+      'INSERT INTO offer_categories (id, name, subtitle, image, color, bg_color, sort_order) VALUES (?,?,?,?,?,?,?)',
+      [id, name, subtitle, image, color, bgColor, sortOrder]
+    );
+    await writeAudit({ actor: req.user, action: 'offer_category.create', entity: 'offer_categories', entityId: id, req });
+    sendSuccess(res, { id }, 'Offer category created', 201);
+  })
+);
+
+offers.put(
+  '/categories/:id',
+  requirePermission('offers.manage'),
+  cloudinaryUpload.single('image'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const [rows] = await pool.query('SELECT * FROM offer_categories WHERE id = ?', [id]);
+    if (!rows.length) throw ApiError.notFound('Category not found');
+    const b = req.body || {};
+    const sets = [];
+    const vals = [];
+    if ('name' in b) {
+      const name = String(b.name || '').trim();
+      if (!name) throw ApiError.badRequest('name is required');
+      if (name.length > 100) throw ApiError.badRequest('name must be 100 characters or fewer');
+      sets.push('name = ?');
+      vals.push(name);
+    }
+    if ('subtitle' in b) {
+      sets.push('subtitle = ?');
+      vals.push(b.subtitle !== null && b.subtitle !== '' ? String(b.subtitle).trim().slice(0, 160) : null);
+    }
+    if ('color' in b) {
+      sets.push('color = ?');
+      vals.push(b.color !== null && b.color !== '' ? String(b.color).trim().slice(0, 10) : null);
+    }
+    if ('bg_color' in b) {
+      sets.push('bg_color = ?');
+      vals.push(b.bg_color !== null && b.bg_color !== '' ? String(b.bg_color).trim().slice(0, 10) : null);
+    }
+    if ('sort_order' in b && b.sort_order !== '' && b.sort_order !== null) {
+      const sortOrder = Number(b.sort_order);
+      if (!Number.isInteger(sortOrder)) throw ApiError.badRequest('sort_order must be an integer');
+      sets.push('sort_order = ?');
+      vals.push(sortOrder);
+    }
+    const image = await cloudinaryImage(req, res);
+    if (image !== null) {
+      sets.push('image = ?');
+      vals.push(image);
+    }
+    if (sets.length) {
+      await pool.query(`UPDATE offer_categories SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+    }
+    await writeAudit({ actor: req.user, action: 'offer_category.update', entity: 'offer_categories', entityId: id, req });
+    sendSuccess(res, null, 'Offer category updated');
+  })
+);
+
+offers.delete(
+  '/categories/:id',
+  requirePermission('offers.manage'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const [rows] = await pool.query('SELECT id FROM offer_categories WHERE id = ?', [id]);
+    if (!rows.length) throw ApiError.notFound('Category not found');
+    const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM vendor_offers WHERE category_id = ?', [id]);
+    if (n > 0) throw ApiError.conflict('Category is used by existing offers');
+    await pool.query('DELETE FROM offer_categories WHERE id = ?', [id]);
+    await writeAudit({ actor: req.user, action: 'offer_category.delete', entity: 'offer_categories', entityId: id, req });
+    sendSuccess(res, null, 'Offer category deleted');
+  })
+);
+
 // ============================== COUPONS ==============================
 
 coupons.use(authMiddleware, requirePermission('offers.view'));

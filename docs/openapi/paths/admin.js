@@ -371,6 +371,33 @@ const paths = {
     }),
   },
 
+  // ================= OFFER CATEGORIES =================
+  '/admin/offers/categories': {
+    get: admin({
+      summary: 'List offer categories (admin)',
+      responses: { 200: ok(null, [{ id: 'shopping', name: 'Shopping', subtitle: 'Fashion & Lifestyle', image: null, color: '#E11D48', bg_color: '#FCE7F3', sort_order: 0, active_offers_count: 3 }], 'Offer categories retrieved successfully') },
+    }),
+    post: admin({
+      summary: 'Create offer category (id = slug of name)',
+      requestBody: multipart({ type: 'object', required: ['name'], properties: { name: { type: 'string', example: 'Electronics' }, subtitle: { type: 'string' }, color: { type: 'string' }, bg_color: { type: 'string' }, sort_order: { type: 'integer' }, image: { type: 'string', format: 'binary' } } }),
+      responses: { 201: ok(null, { id: 'electronics' }, 'Offer category created'), 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+  },
+  '/admin/offers/categories/{id}': {
+    put: admin({
+      summary: 'Update offer category (id immutable)',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'shopping' } }],
+      requestBody: multipart({ type: 'object', properties: { name: { type: 'string' }, subtitle: { type: 'string' }, color: { type: 'string' }, bg_color: { type: 'string' }, sort_order: { type: 'integer' }, image: { type: 'string', format: 'binary' } } }),
+      responses: { 200: ok(null, null, 'Offer category updated'), 404: { $ref: '#/components/responses/NotFound' } },
+    }),
+    delete: admin({
+      summary: 'Delete offer category',
+      description: '409 if any vendor offer references category_id (JOIN integrity).',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'shopping' } }],
+      responses: { 200: ok(null, null, 'Offer category deleted'), 404: { $ref: '#/components/responses/NotFound' }, 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+  },
+
   // ================= ADMISSIONS CATEGORIES =================
   '/admin/admissions/categories': {
     get: {
@@ -394,6 +421,32 @@ const paths = {
       summary: 'Delete admission category',
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'cat-engineering' } }],
       responses: { 200: ok(null, null, 'Admission category deleted'), 404: { $ref: '#/components/responses/NotFound' } },
+    }),
+  },
+
+  // ================= ADMISSION INSTITUTE TYPES =================
+  '/admin/admissions/institute-types': {
+    get: {
+      tags: ['Admin'], summary: 'List admission institute types (auth optional)', security: [],
+      responses: { 200: ok(null, [{ id: 1, name: 'Government', sort_order: 0, is_active: true }], 'Institute types retrieved successfully') },
+    },
+    post: admin({
+      summary: 'Create institute type',
+      requestBody: body({ type: 'object', required: ['name'], properties: { name: { type: 'string', example: 'Deemed' }, sort_order: { type: 'integer', example: 3 }, is_active: { type: 'boolean', example: true } } }),
+      responses: { 201: ok(null, { id: 4 }, 'Institute type created'), 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+  },
+  '/admin/admissions/institute-types/{id}': {
+    patch: admin({
+      summary: 'Update institute type',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', example: 1 } }],
+      requestBody: body({ type: 'object', properties: { name: { type: 'string' }, sort_order: { type: 'integer' }, is_active: { type: 'boolean' } } }),
+      responses: { 200: ok(null, null, 'Institute type updated'), 404: { $ref: '#/components/responses/NotFound' }, 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+    delete: admin({
+      summary: 'Delete institute type',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', example: 1 } }],
+      responses: { 200: ok(null, null, 'Institute type deleted'), 404: { $ref: '#/components/responses/NotFound' } },
     }),
   },
 

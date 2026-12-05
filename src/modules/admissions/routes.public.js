@@ -63,6 +63,21 @@ const instituteItem = (r) => ({
   courses: parseJson(r.courses, []),
 });
 
+/* ================= 1b. GET /admissions/institute-types (vendor dropdown) ================= */
+router.get(
+  '/institute-types',
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query(
+      'SELECT id, name, sort_order, is_active FROM admission_institute_types WHERE is_active = 1 ORDER BY sort_order, id'
+    );
+    sendSuccess(
+      res,
+      rows.map((r) => ({ id: r.id, name: r.name, sort_order: Number(r.sort_order), is_active: true })),
+      'Institute types retrieved successfully'
+    );
+  })
+);
+
 /* ================= 1. GET /admissions/locations ================= */
 router.get(
   '/locations',

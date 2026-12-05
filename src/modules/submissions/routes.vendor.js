@@ -298,7 +298,7 @@ router.post('/offers', requireVendor, vendorPhotoUpload.any(), asyncHandler(asyn
   const category_id = cleanStr(b.category_id, 'category_id', { max: 20 });
   if (category_id) {
     const [[cat]] = await pool.query('SELECT id FROM offer_categories WHERE id = ?', [category_id]);
-    if (!cat) throw ApiError.badRequest('category_id must be one of: shopping, industrial, restaurants, beauty, wellness, travel');
+    if (!cat) throw ApiError.badRequest('category_id does not exist');
   }
   const city = cleanStr(b.city, 'city', { max: 100 });
   const terms = cleanArray(b.terms, 'terms', { max: 10 });
@@ -522,6 +522,11 @@ router.post('/admissions', requireVendor, vendorPhotoUpload.any(), asyncHandler(
   const category = cleanStr(b.category, 'category', { required: true, max: 120 });
   const stream_category = cleanStr(b.stream_category, 'stream_category', { required: true, max: 160 });
   const institute_type = cleanStr(b.institute_type, 'institute_type', { required: true, max: 120 });
+  const [[instType]] = await pool.query(
+    'SELECT id FROM admission_institute_types WHERE LOWER(name) = LOWER(?) AND is_active = 1',
+    [institute_type]
+  );
+  if (!instType) throw ApiError.badRequest('institute_type must be an active type from the master list');
   const nirf_rank = cleanStr(b.nirf_rank, 'nirf_rank', { max: 20 });
   const nirf_category = cleanStr(b.nirf_category, 'nirf_category', { max: 80 });
   const nirf_overall = cleanStr(b.nirf_overall, 'nirf_overall', { max: 20 });
