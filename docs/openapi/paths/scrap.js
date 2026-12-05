@@ -330,6 +330,42 @@ const paths = {
       },
     }),
   },
+
+  '/admin/scrap/pickup-slots': {
+    get: admin({
+      summary: 'List pickup slots (weight / pickup type / time slot masters)',
+      parameters: [{ name: 'type', in: 'query', schema: { type: 'string', enum: ['WEIGHT', 'PICKUP_TYPE', 'TIME_SLOT'] } }],
+      responses: { 200: ok(null, [{ id: 1, slot_type: 'WEIGHT', value: '< 15 kg (Light)', title: null, description: null, sort_order: 0, is_active: true }], 'Pickup slots retrieved successfully') },
+    }),
+    post: admin({
+      summary: 'Create pickup slot',
+      description: 'Requires `scrap.manage`. 409 if value exists for the type.',
+      requestBody: body({ type: 'object', required: ['slot_type', 'value'], properties: {
+        slot_type: { type: 'string', enum: ['WEIGHT', 'PICKUP_TYPE', 'TIME_SLOT'] },
+        value: { type: 'string', example: '150 - 300 kg (Industrial)' },
+        title: { type: 'string', description: 'PICKUP_TYPE display title' },
+        description: { type: 'string' },
+        sort_order: { type: 'integer' },
+        is_active: { type: 'boolean' },
+      } }),
+      responses: { 201: ok(null, { id: 11 }, 'Pickup slot created'), 401: { $ref: '#/components/responses/Unauthorized' }, 403: { $ref: '#/components/responses/Forbidden' }, 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+  },
+  '/admin/scrap/pickup-slots/{id}': {
+    patch: admin({
+      summary: 'Update pickup slot',
+      description: 'Requires `scrap.manage`. `slot_type` immutable; `value` unique per type.',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', example: 1 } }],
+      requestBody: body({ type: 'object', properties: { value: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, sort_order: { type: 'integer' }, is_active: { type: 'boolean' } } }),
+      responses: { 200: ok(null, null, 'Pickup slot updated'), 401: { $ref: '#/components/responses/Unauthorized' }, 403: { $ref: '#/components/responses/Forbidden' }, 404: { $ref: '#/components/responses/NotFound' }, 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+    delete: admin({
+      summary: 'Delete pickup slot',
+      description: 'Requires `scrap.manage`. Stored request strings unaffected; use is_active to hide instead.',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', example: 1 } }],
+      responses: { 200: ok(null, null, 'Pickup slot deleted'), 401: { $ref: '#/components/responses/Unauthorized' }, 403: { $ref: '#/components/responses/Forbidden' }, 404: { $ref: '#/components/responses/NotFound' } },
+    }),
+  },
 };
 
 module.exports = paths;

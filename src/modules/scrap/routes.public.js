@@ -15,9 +15,24 @@ router.get('/categories', asyncHandler(async (req, res) => {
   sendSuccess(res, SCRAP_CATEGORIES, 'Scrap categories retrieved successfully');
 }));
 
-/* ================= GET /pickup-slots ================= */
+/* ================= GET /pickup-slots (DB-backed, contract keys unchanged) ================= */
 router.get('/pickup-slots', asyncHandler(async (req, res) => {
-  sendSuccess(res, PICKUP_SLOTS, 'Pickup slots retrieved successfully');
+  const [rows] = await pool.query(
+    `SELECT slot_type, value, title, description FROM scrap_pickup_slots
+      WHERE is_active = 1 ORDER BY sort_order, id`
+  );
+  sendSuccess(
+    res,
+    {
+      weight_ranges: rows.filter((r) => r.slot_type === 'WEIGHT').map((r) => r.value),
+      pickup_types: rows
+        .filter((r) => r.slot_type === 'PICKUP_TYPE')
+        .map((r) => ({ type: r.value, title: r.title || r.value, description: r.description || null })),
+      date_options: PICKUP_SLOTS.date_options,
+      time_slots: rows.filter((r) => r.slot_type === 'TIME_SLOT').map((r) => r.value),
+    },
+    'Pickup slots retrieved successfully'
+  );
 }));
 
 /* ================= POST /pickup-request (multipart, photo optional) ================= */
@@ -40,14 +55,20 @@ router.post(
     materials = materials.map((m) => String(m).trim()).filter(Boolean);
     if (!materials.length) throw ApiError.badRequest('At least one scrap material category is required');
     if (!b.approx_weight_range) throw ApiError.badRequest('approx_weight_range is required');
-    if (!PICKUP_SLOTS.weight_ranges.includes(b.approx_weight_range)) throw ApiError.badRequest('Invalid approx_weight_range');
-    if (!['Doorstep', 'Bulk'].includes(b.pickup_type)) throw ApiError.badRequest('pickup_type must be Doorstep or Bulk');
     if (!b.pickup_address || !String(b.pickup_address).trim()) throw ApiError.badRequest('pickup_address is required');
     if (!b.contact_phone || !String(b.contact_phone).replace(/\D/g, '').match(/^\d{10}$/)) {
       throw ApiError.badRequest('contact_phone must be a 10-digit mobile number');
     }
     if (!PICKUP_SLOTS.date_options.includes(b.preferred_date)) throw ApiError.badRequest('Invalid preferred_date');
-    if (!PICKUP_SLOTS.time_slots.includes(b.preferred_time_slot)) throw ApiError.badRequest('Invalid preferred_time_slot');
+
+    const [slotRows] = await pool.query(
+      "SELECT slot_type, value FROM scrap_pickup_slots WHERE is_active = 1"
+    );
+    const active = { WEIGHT: new Set(), PICKUP_TYPE: new Set(), TIME_SLOT: new Set() };
+    slotRows.forEach((s) => active[s.slot_type] && active[s.slot_type].add(s.value));
+    if (!active.WEIGHT.has(b.approx_weight_range)) throw ApiError.badRequest('Invalid approx_weight_range');
+    if (!active.PICKUP_TYPE.has(b.pickup_type)) throw ApiError.badRequest('pickup_type is not an active pickup type');
+    if (!active.TIME_SLOT.has(b.preferred_time_slot)) throw ApiError.badRequest('Invalid preferred_time_slot');
 
     // optional photo (jpg/png) -> Cloudinary (or local /uploads/scrap fallback)
     let photoUrl = null;

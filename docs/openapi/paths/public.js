@@ -223,6 +223,12 @@ const paths = {
   },
 
   // ===================== ADMISSIONS =====================
+  '/admissions/institute-types': {
+    get: {
+      tags: ['Public'], summary: 'Active admission institute types (vendor dropdown)', security: noSecurity,
+      responses: { 200: ok(null, [{ id: 1, name: 'Government', sort_order: 0, is_active: true }], 'Institute types retrieved successfully') },
+    },
+  },
   '/admissions/locations': {
     get: {
       tags: ['Public'], summary: 'Admission locations (institute cities)', security: noSecurity,
