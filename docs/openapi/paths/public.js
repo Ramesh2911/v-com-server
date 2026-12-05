@@ -221,6 +221,76 @@ const paths = {
       responses: { 200: ok('#/components/schemas/Event'), 404: { $ref: '#/components/responses/NotFound' } },
     },
   },
+
+  // ===================== ADMISSIONS =====================
+  '/admissions/locations': {
+    get: {
+      tags: ['Public'], summary: 'Admission locations (institute cities)', security: noSecurity,
+      parameters: [{ name: 'query', in: 'query', schema: { type: 'string' }, description: 'Optional contains filter' }],
+      responses: { 200: ok(null, ['New Delhi, Delhi', 'Bengaluru, Karnataka'], 'Admission locations retrieved successfully') },
+    },
+  },
+  '/admissions/institutes': {
+    get: {
+      tags: ['Public'], summary: 'Approved institutes (filters + pagination)', security: noSecurity,
+      description: 'Only APPROVED vendor admission listings. Customer id prefix col-.',
+      parameters: [
+        { name: 'stream', in: 'query', schema: { type: 'string' }, description: 'Category name or slug (Engineering, medical…); alias category_id' },
+        { name: 'category_id', in: 'query', schema: { type: 'string' }, description: 'Alias of stream' },
+        { name: 'location', in: 'query', schema: { type: 'string' }, description: 'Contains match (New Delhi matches "New Delhi, Delhi")' },
+        { name: 'search', in: 'query', schema: { type: 'string' }, description: 'name / short_name / category / courses' },
+        { name: 'admission_status', in: 'query', schema: { type: 'string', enum: ['Open', 'Upcoming', 'Closed'] } },
+        { $ref: '#/components/parameters/page' },
+        { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, minimum: 1, maximum: 100 } },
+      ],
+      responses: {
+        200: {
+          description: 'OK',
+          content: { 'application/json': { schema: { type: 'object', properties: {
+            success: { type: 'boolean' }, message: { type: 'string' },
+            data: { type: 'object', properties: {
+              items: { type: 'array', items: { $ref: '#/components/schemas/Institute' } },
+              pagination: { type: 'object', properties: {
+                current_page: { type: 'integer', example: 1 }, total_pages: { type: 'integer', example: 1 },
+                total_items: { type: 'integer', example: 5 }, per_page: { type: 'integer', example: 20 },
+              } },
+            } },
+          } } } },
+        },
+      },
+    },
+  },
+  '/admissions/institutes/{id}': {
+    get: {
+      tags: ['Public'], summary: 'Institute detail', security: noSecurity,
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'col-1' } }],
+      responses: {
+        200: ok('#/components/schemas/Institute', { id: 'col-1', name: 'All India Institute of Medical Sciences', short_name: 'AIIMS', location: 'New Delhi, Delhi', admission_status: 'Open' }, 'Institute details retrieved successfully'),
+        404: { $ref: '#/components/responses/NotFound' },
+      },
+    },
+  },
+  '/admissions/applications': {
+    post: {
+      tags: ['Public'], summary: 'Submit admission application', security: noSecurity,
+      description: 'Auth optional — user_id saved when token provided. institutes_id required.',
+      requestBody: body({ type: 'object', required: ['institutes_id', 'student_name', 'phone', 'email', 'marks_percentage'], properties: {
+        institutes_id: { type: 'integer', example: 1 },
+        student_name: { type: 'string', example: 'Priya Sharma' },
+        phone: { type: 'string', example: '9876543210' },
+        email: { type: 'string', format: 'email', example: 'priya@example.com' },
+        qualifying_exam: { type: 'string', example: 'NEET-UG' },
+        marks_percentage: { type: 'number', example: 88.5 },
+        notes: { type: 'string', example: 'Interested in MBBS quota counselling' },
+        applied_at: { type: 'string', format: 'date-time', description: 'Optional ISO-8601; server default now' },
+      } }, { institutes_id: 1, student_name: 'Priya Sharma', phone: '9876543210', email: 'priya@example.com', qualifying_exam: 'NEET-UG', marks_percentage: 88.5 }),
+      responses: {
+        201: ok(null, { id: 1042, application_code: 'VCOM-ADM-1042', student_name: 'Priya Sharma', college_name: 'All India Institute of Medical Sciences', course_name: 'MBBS', status: 'SUBMITTED', counsellor_eta: 'Within 24 business hours', applied_at: '2026-12-01T16:00:00.000Z' }, 'Admission application submitted successfully'),
+        400: { $ref: '#/components/responses/ValidationError' },
+        404: { $ref: '#/components/responses/NotFound' },
+      },
+    },
+  },
 };
 
 module.exports = paths;
