@@ -395,6 +395,7 @@ router.get(
     );
     const [rows] = await pool.query(
       `SELECT a.id, a.technician_id, a.attendance_date, a.status, a.notes, a.marked_by,
+              a.time_in, a.time_out,
               t.name AS technician_name, t.skill
          FROM technician_attendance a
          JOIN technicians t ON t.id = a.technician_id
