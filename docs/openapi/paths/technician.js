@@ -52,11 +52,25 @@ const paths = {
     },
   },
   '/technician/attendance': {
-    get: { tags: ['Technician'], summary: 'My attendance', security: security(), responses: { 200: okPaginated('#/components/schemas/Attendance') } },
+    get: {
+      tags: ['Technician'], summary: 'My attendance (calendar + punch in/out times)', security: security(),
+      responses: {
+        200: ok(null, {
+          today: { date: '2026-12-05', is_marked_today: true, status_text: 'Today: On Duty (Punched In)', time_in: '09:15:00', time_out: null, is_punched_in: true, is_punched_out: false },
+          attended_days: ['2026-12-05'],
+          records: [{ date: '2026-12-05', status: 'present', time_in: '09:15:00', time_out: '18:30:00' }],
+        }),
+      },
+    },
     post: {
-      tags: ['Technician'], summary: 'Clock in/out', security: security(),
-      requestBody: body({ type: 'object', properties: { action: { type: 'string', enum: ["in", "out"] }, latitude: { type: 'number' }, longitude: { type: 'number' } } }),
-      responses: { 200: ok('#/components/schemas/Attendance') },
+      tags: ['Technician'], summary: 'Punch in / punch out (clock in/out)', security: security(),
+      description: 'With `action: "in"` punches in (sets time_in, is_online=1); with `action: "out"` punches out (sets time_out, is_online=0). Omitting `action` toggles: punches in when not yet punched in, punches out when punched in and not yet out. latitude/longitude are accepted and ignored (use /technician/location/update).',
+      requestBody: body({ type: 'object', properties: { action: { type: 'string', enum: ['in', 'out'] }, date: { type: 'string', format: 'date' }, latitude: { type: 'number' }, longitude: { type: 'number' } } }),
+      responses: {
+        200: ok(null, { action: 'out', date: '2026-12-05', time_in: '09:15:00', time_out: '18:30:00', is_punched_out: true, status_text: 'Today: Punched Out (Duty Ended)' }),
+        201: ok(null, { action: 'in', date: '2026-12-05', time_in: '09:15:00', time_out: null, is_punched_in: true, status_text: 'Today: Attendance Marked & Active' }),
+        400: { $ref: '#/components/responses/ValidationError' },
+      },
     },
   },
   '/technician/location/update': {

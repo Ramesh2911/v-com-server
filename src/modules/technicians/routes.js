@@ -18,6 +18,7 @@ const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
+const hhmmss = (v) => (v == null || v === '' ? null : String(v).slice(0, 8));
 const empCode = (t) => t.employee_code || `TECH-${String(t.id).padStart(4, '0')}`;
 const fmtPhone = (p) => {
   if (!p) return null;
@@ -230,18 +231,29 @@ router.get(
 
     const t = req.technician;
     const [rows] = await pool.query(
-      `SELECT attendance_date, status, notes FROM technician_attendance
+      `SELECT attendance_date, status, notes, time_in, time_out FROM technician_attendance
         WHERE technician_id = ? AND YEAR(attendance_date) = ? AND MONTH(attendance_date) = ?
         ORDER BY attendance_date`,
       [t.id, year, month]
     );
     const [[todayRow]] = await pool.query(
-      `SELECT status FROM technician_attendance WHERE technician_id = ? AND attendance_date = CURDATE()`,
+      `SELECT status, time_in, time_out FROM technician_attendance WHERE technician_id = ? AND attendance_date = CURDATE()`,
       [t.id]
     );
     const attended = rows.filter((r) => ['present', 'late', 'half_day'].includes(r.status));
     const isMarked = !!todayRow;
     const day = todayStr();
+    const timeIn = todayRow ? hhmmss(todayRow.time_in) : null;
+    const timeOut = todayRow ? hhmmss(todayRow.time_out) : null;
+    const isPunchedIn = !!timeIn;
+    const isPunchedOut = !!timeOut;
+    const statusText = !isMarked
+      ? 'Today: Not Marked Yet (Duty Pending)'
+      : isPunchedOut
+        ? 'Today: Punched Out (Duty Ended)'
+        : isPunchedIn
+          ? 'Today: On Duty (Punched In)'
+          : 'Today: Attendance Marked & Active';
 
     sendSuccess(res, {
       technician: {
@@ -254,9 +266,11 @@ router.get(
       today: {
         date: day,
         is_marked_today: isMarked,
-        status_text: isMarked
-          ? 'Today: Attendance Marked & Active'
-          : 'Today: Not Marked Yet (Duty Pending)',
+        status_text: statusText,
+        time_in: timeIn,
+        time_out: timeOut,
+        is_punched_in: isPunchedIn,
+        is_punched_out: isPunchedOut,
       },
       month,
       year,
@@ -266,6 +280,12 @@ router.get(
       attended_days: attended.map((r) =>
         String(r.attendance_date).slice(0, 10)
       ),
+      records: rows.map((r) => ({
+        date: String(r.attendance_date).slice(0, 10),
+        status: r.status,
+        time_in: hhmmss(r.time_in),
+        time_out: hhmmss(r.time_out),
+      })),
     });
   })
 );
@@ -278,26 +298,105 @@ router.post(
     if (!DATE_RE.test(date)) throw ApiError.badRequest('date must be YYYY-MM-DD');
     if (date > todayStr()) throw ApiError.badRequest('Attendance date cannot be in the future');
 
+    const rawAction = req.body.action;
+    const action =
+      rawAction === undefined || rawAction === null || rawAction === ''
+        ? null
+        : String(rawAction);
+    if (action !== null && action !== 'in' && action !== 'out') {
+      throw ApiError.badRequest("action must be 'in' or 'out'");
+    }
+
     const t = req.technician;
     const [[existing]] = await pool.query(
-      `SELECT id FROM technician_attendance WHERE technician_id = ? AND attendance_date = ?`,
+      `SELECT id, time_in, time_out FROM technician_attendance
+        WHERE technician_id = ? AND attendance_date = ?`,
       [t.id, date]
     );
-    if (existing) {
-      throw ApiError.badRequest(
-        date === todayStr()
-          ? `Attendance already marked for today (${date})`
-          : `Attendance already marked for ${date}`
+
+    // Resolve effective action:
+    //   explicit action wins; no action = toggle (punch in if not in, punch out if in & not out)
+    let eff = action;
+    if (!eff) {
+      if (!existing) eff = 'in';
+      else if (existing.time_in && !existing.time_out) eff = 'out';
+      else if (existing.time_in && existing.time_out) {
+        throw ApiError.badRequest(`Attendance already completed for today (${date})`);
+      } else {
+        // legacy row marked before punch times existed — keep old "already marked" error
+        throw ApiError.badRequest(
+          date === todayStr()
+            ? `Attendance already marked for today (${date})`
+            : `Attendance already marked for ${date}`
+        );
+      }
+    }
+
+    if (eff === 'in') {
+      if (existing) {
+        throw ApiError.badRequest(
+          existing.time_out
+            ? `Attendance already completed for today (${date})`
+            : date === todayStr()
+              ? `Attendance already marked for today (${date})`
+              : `Attendance already marked for ${date}`
+        );
+      }
+      const [ins] = await pool.query(
+        `INSERT INTO technician_attendance (technician_id, attendance_date, status, marked_by, time_in)
+         VALUES (?, ?, 'present', ?, NOW())`,
+        [t.id, date, req.user.id]
+      );
+      // "Duty activated" — also flip the technician online
+      await pool.query('UPDATE technicians SET is_online = 1 WHERE id = ?', [t.id]);
+
+      const [[row]] = await pool.query(
+        `SELECT time_in, time_out FROM technician_attendance WHERE id = ?`,
+        [ins.insertId]
+      );
+      const [[counts]] = await pool.query(
+        `SELECT COUNT(*) AS n FROM technician_attendance
+          WHERE technician_id = ? AND YEAR(attendance_date) = ? AND MONTH(attendance_date) = ?
+            AND status IN ('present','late','half_day')`,
+        [t.id, Number(date.slice(0, 4)), Number(date.slice(5, 7))]
+      );
+      const timeIn = hhmmss(row.time_in);
+      return sendSuccess(
+        res,
+        {
+          date,
+          action: 'in',
+          is_marked_today: date === todayStr(),
+          total_days_joined: Number(counts.n) || 0,
+          status: 'present',
+          status_text:
+            date === todayStr()
+              ? 'Today: Attendance Marked & Active'
+              : `Attendance marked for ${date}`,
+          time_in: timeIn,
+          time_out: null,
+          is_punched_in: true,
+          is_punched_out: false,
+        },
+        'Attendance marked successfully! Duty activated for today.',
+        201
       );
     }
-    await pool.query(
-      `INSERT INTO technician_attendance (technician_id, attendance_date, status, marked_by)
-       VALUES (?, ?, 'present', ?)`,
-      [t.id, date, req.user.id]
-    );
-    // "Duty activated" → also flip the technician online
-    await pool.query('UPDATE technicians SET is_online = 1 WHERE id = ?', [t.id]);
 
+    /* ---------- punch out ---------- */
+    if (!existing) throw ApiError.badRequest('Punch in first');
+    if (existing.time_out) throw ApiError.badRequest(`Already punched out today (${date})`);
+    await pool.query(
+      `UPDATE technician_attendance SET time_out = NOW() WHERE id = ?`,
+      [existing.id]
+    );
+    // Duty ended — flip the technician offline
+    await pool.query('UPDATE technicians SET is_online = 0 WHERE id = ?', [t.id]);
+
+    const [[row]] = await pool.query(
+      `SELECT time_in, time_out FROM technician_attendance WHERE id = ?`,
+      [existing.id]
+    );
     const [[counts]] = await pool.query(
       `SELECT COUNT(*) AS n FROM technician_attendance
         WHERE technician_id = ? AND YEAR(attendance_date) = ? AND MONTH(attendance_date) = ?
@@ -308,16 +407,18 @@ router.post(
       res,
       {
         date,
+        action: 'out',
         is_marked_today: date === todayStr(),
         total_days_joined: Number(counts.n) || 0,
         status: 'present',
-        status_text:
-          date === todayStr()
-            ? 'Today: Attendance Marked & Active'
-            : `Attendance marked for ${date}`,
+        status_text: date === todayStr() ? 'Today: Punched Out (Duty Ended)' : `Punched out for ${date}`,
+        time_in: hhmmss(row.time_in),
+        time_out: hhmmss(row.time_out),
+        is_punched_in: true,
+        is_punched_out: true,
       },
-      'Attendance marked successfully! Duty activated for today.',
-      201
+      'Punched out successfully. Duty ended.',
+      200
     );
   })
 );
