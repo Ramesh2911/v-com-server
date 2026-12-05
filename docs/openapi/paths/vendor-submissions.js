@@ -351,7 +351,7 @@ const trackerItemResponse = {
 
 module.exports = {
   '/vendor/sos-categories': {
-    get: listGet('List SOS categories', 'Master categories (vendor_id NULL) plus the vendor\'s own submissions. Own rows are hidden until admin approval.', sosListExample),
+      get: listGet('List SOS categories', 'Master categories (vendor_id NULL) plus the vendor\'s own submissions. Own rows are hidden until admin approval. Master rows carry a per-vendor is_active override — toggling one hides/shows it for this vendor only (base row untouched).', sosListExample),
     post: postOp(
       'Submit an Emergency SOS request',
       'Vendor SOS submission. `request_status` is always forced to `PENDING_ADMIN` (hidden until approved).',
@@ -363,8 +363,9 @@ module.exports = {
   '/vendor/sos-categories/{id}/status': {
     patch: {
       tags,
-      summary: 'Toggle own SOS category visibility',
-      security: security(),
+        summary: 'Toggle SOS category visibility',
+        description: 'Own rows update directly. Master (vendor_id NULL) rows store a per-vendor override — other vendors unaffected; setting back to the base value removes the override. Non-existent or other-vendor rows -> 404.',
+        security: security(),
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
       requestBody: body({ type: 'object', required: ['is_active'], properties: { is_active: { type: 'boolean', example: false } } }, { is_active: false }),
       responses: {

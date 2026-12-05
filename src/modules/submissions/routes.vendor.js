@@ -188,10 +188,12 @@ const audit = (req, action, table, entityId) =>
 
 router.get('/sos-categories', requireVendor, asyncHandler(async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT * FROM vendor_sos_categories
-      WHERE vendor_id IS NULL OR vendor_id = ?
-      ORDER BY vendor_id IS NULL DESC, id ASC`,
-    [req.user.vendor.id]
+    `SELECT v.*, COALESCE(o.is_active, v.is_active) AS is_active
+       FROM vendor_sos_categories v
+       LEFT JOIN vendor_sos_overrides o ON o.category_id = v.id AND o.vendor_id = ?
+      WHERE v.vendor_id IS NULL OR v.vendor_id = ?
+      ORDER BY v.vendor_id IS NULL DESC, v.id ASC`,
+    [req.user.vendor.id, req.user.vendor.id]
   );
   sendSuccess(res, rows.map((r) => serializeSos(r)), 'SOS categories fetched');
 }));
@@ -219,8 +221,23 @@ router.post('/sos-categories', requireVendor, vendorPhotoUpload.any(), asyncHand
 
 router.patch('/sos-categories/:id/status', requireVendor, asyncHandler(async (req, res) => {
   const isActive = cleanBool((req.body || {}).is_active, 'is_active', { required: true });
-  const row = await ownRow('vendor_sos_categories', req.params.id, req.user.vendor.id, 'SOS category not found');
-  await pool.query('UPDATE vendor_sos_categories SET is_active = ? WHERE id = ?', [isActive, row.id]);
+  const [[row]] = await pool.query('SELECT * FROM vendor_sos_categories WHERE id = ?', [req.params.id]);
+  if (!row) throw ApiError.notFound('SOS category not found');
+  if (row.vendor_id === null || row.vendor_id === undefined) {
+    // master/system row → per-vendor override (base row untouched; other vendors unaffected)
+    if (isActive === Boolean(row.is_active)) {
+      await pool.query('DELETE FROM vendor_sos_overrides WHERE vendor_id = ? AND category_id = ?', [req.user.vendor.id, row.id]);
+    } else {
+      await pool.query(
+        'INSERT INTO vendor_sos_overrides (vendor_id, category_id, is_active) VALUES (?,?,?) ON DUPLICATE KEY UPDATE is_active = ?',
+        [req.user.vendor.id, row.id, isActive ? 1 : 0, isActive ? 1 : 0]
+      );
+    }
+  } else if (Number(row.vendor_id) === Number(req.user.vendor.id)) {
+    await pool.query('UPDATE vendor_sos_categories SET is_active = ? WHERE id = ?', [isActive, row.id]);
+  } else {
+    throw ApiError.notFound('SOS category not found');
+  }
   await audit(req, 'vendor_post.toggle', 'vendor_sos_categories', row.id);
   sendSuccess(res, { id: row.id, is_active: Boolean(isActive) }, 'SOS status updated');
 }));
