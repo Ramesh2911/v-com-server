@@ -155,7 +155,7 @@ const offerPostSchema = {
     location: { type: 'string', example: 'Kolkata' },
     description: { type: 'string', example: 'Exclusive discount on accessories' },
     items: { type: 'string', example: '[{"name":"Case","price":"499"}]', description: 'JSON array of item objects (multipart)' },
-    banner_image: { type: 'string', format: 'binary', description: 'Optional banner file' },
+    banner_image: { type: 'string', format: 'binary', description: 'Optional banner image file(s) — up to 5 images, any fieldname; first = cover (image_url), all stored in images[]' },
     status: { type: 'string', description: 'Ignored — starts as PENDING_ADMIN' },
   },
 };
@@ -386,7 +386,7 @@ module.exports = {
 
   '/vendor/offers': {
     get: listGet('List own offers', 'All offers created by the logged-in vendor.', offerListExample),
-    post: postOp('Submit a store offer', 'Vendor offer submission starts as PENDING_ADMIN.', offerPostSchema, '#/components/schemas/VendorOffer', 'Offer request submitted to Admin'),
+    post: postOp('Submit a store offer', 'Vendor offer submission starts as PENDING_ADMIN. Multipart accepts up to 5 image files (optional); image_url = first image (cover), images = all.', offerPostSchema, '#/components/schemas/VendorOffer', 'Offer request submitted to Admin'),
   },
   '/vendor/offers/{id}': {
     delete: del('Delete own offer', 'Offer deleted successfully'),
