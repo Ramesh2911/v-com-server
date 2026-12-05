@@ -225,7 +225,7 @@ router.patch('/sos-categories/:id/status', requireVendor, asyncHandler(async (re
   if (!row) throw ApiError.notFound('SOS category not found');
   if (row.vendor_id === null || row.vendor_id === undefined) {
     // master/system row → per-vendor override (base row untouched; other vendors unaffected)
-    if (isActive === Boolean(row.is_active)) {
+    if (Boolean(isActive) === Boolean(row.is_active)) {
       await pool.query('DELETE FROM vendor_sos_overrides WHERE vendor_id = ? AND category_id = ?', [req.user.vendor.id, row.id]);
     } else {
       await pool.query(
