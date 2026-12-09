@@ -21,6 +21,10 @@ router.get(
       where += ' AND s.status = ?';
       params.push(req.query.status);
     }
+    if (req.query.category) {
+      where += ' AND s.category = ?';
+      params.push(String(req.query.category));
+    }
     if (req.query.search) {
       const q = `%${req.query.search}%`;
       where += ' AND (s.ticket_no LIKE ? OR s.subject LIKE ? OR u.name LIKE ?)';

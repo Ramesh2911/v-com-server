@@ -8,6 +8,7 @@ const { requirePermission } = require('../../middlewares/rbac');
 const { getPagination } = require('../../utils/pagination');
 const { writeAudit } = require('../../utils/audit');
 const { num, parseCats } = require('./serialize');
+const { SCRAP_CATEGORIES } = require('./categories.const');
 
 router.use(authMiddleware, requirePermission('scrap.view'));
 
@@ -352,6 +353,97 @@ router.delete('/pickup-slots/:id', requirePermission('scrap.manage'), asyncHandl
   await pool.query('DELETE FROM scrap_pickup_slots WHERE id = ?', [id]);
   await writeAudit({ actor: req.user, action: 'scrap_pickup_slot.delete', entity: 'scrap_pickup_slots', entityId: id, req });
   sendSuccess(res, null, 'Pickup slot deleted');
+}));
+
+/* ============ DAILY PRICE CARD (per category, per kg) ============ */
+
+const priceOut = (r) => ({
+  id: r.id,
+  category_id: Number(r.category_id),
+  category_name: (SCRAP_CATEGORIES.find((c) => c.id === Number(r.category_id)) || {}).name || null,
+  price_per_kg: Number(r.price_per_kg),
+  valid_date: r.valid_date,
+  is_active: Boolean(Number(r.is_active)),
+});
+
+const parsePriceBody = (b) => {
+  const categoryId = Number(b.category_id);
+  if (!SCRAP_CATEGORIES.some((c) => c.id === categoryId)) throw ApiError.badRequest('Invalid category_id');
+  const price = Number(b.price_per_kg);
+  if (Number.isNaN(price) || price < 0) throw ApiError.badRequest('price_per_kg must be a positive number');
+  const validDate = String(b.valid_date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(validDate)) throw ApiError.badRequest('valid_date must be YYYY-MM-DD');
+  const isActive = b.is_active === undefined || b.is_active === '' ? 1 : Number(b.is_active) ? 1 : 0;
+  return { categoryId, price, validDate, isActive };
+};
+
+router.get('/prices', asyncHandler(async (req, res) => {
+  const where = [];
+  const params = [];
+  if (req.query.date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date))) throw ApiError.badRequest('date must be YYYY-MM-DD');
+    where.push('valid_date = ?');
+    params.push(String(req.query.date));
+  }
+  const [rows] = await pool.query(
+    `SELECT * FROM scrap_prices ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY valid_date DESC, category_id`,
+    params
+  );
+  const [[termsRow]] = await pool.query("SELECT setting_value FROM settings WHERE setting_key = 'scrap_price_terms'");
+  sendSuccess(res, { items: rows.map(priceOut), terms: termsRow ? termsRow.setting_value : null }, 'Scrap prices retrieved successfully');
+}));
+
+router.post('/prices', requirePermission('scrap.manage'), asyncHandler(async (req, res) => {
+  const { categoryId, price, validDate, isActive } = parsePriceBody(req.body || {});
+  const [[dup]] = await pool.query(
+    'SELECT id FROM scrap_prices WHERE category_id = ? AND valid_date = ?',
+    [categoryId, validDate]
+  );
+  if (dup) throw ApiError.conflict('Price already exists for this category and date');
+  const [result] = await pool.query(
+    'INSERT INTO scrap_prices (category_id, price_per_kg, valid_date, is_active) VALUES (?,?,?,?)',
+    [categoryId, price, validDate, isActive]
+  );
+  await writeAudit({ actor: req.user, action: 'scrap.price.create', entity: 'scrap_prices', entityId: result.insertId, details: { categoryId, validDate }, req });
+  const [[row]] = await pool.query('SELECT * FROM scrap_prices WHERE id = ?', [result.insertId]);
+  sendSuccess(res, priceOut(row), 'Scrap price created', 201);
+}));
+
+router.patch('/prices/:id', requirePermission('scrap.manage'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) throw ApiError.badRequest('Valid id required');
+  const [[existing]] = await pool.query('SELECT * FROM scrap_prices WHERE id = ?', [id]);
+  if (!existing) throw ApiError.notFound('Scrap price not found');
+  const b = req.body || {};
+  const categoryId = b.category_id !== undefined ? Number(b.category_id) : Number(existing.category_id);
+  if (!SCRAP_CATEGORIES.some((c) => c.id === categoryId)) throw ApiError.badRequest('Invalid category_id');
+  const price = b.price_per_kg !== undefined ? Number(b.price_per_kg) : Number(existing.price_per_kg);
+  if (Number.isNaN(price) || price < 0) throw ApiError.badRequest('price_per_kg must be a positive number');
+  const validDate = b.valid_date !== undefined ? String(b.valid_date) : existing.valid_date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(validDate)) throw ApiError.badRequest('valid_date must be YYYY-MM-DD');
+  const isActive = b.is_active !== undefined ? (Number(b.is_active) ? 1 : 0) : existing.is_active;
+  const [[dup]] = await pool.query(
+    'SELECT id FROM scrap_prices WHERE category_id = ? AND valid_date = ? AND id != ?',
+    [categoryId, validDate, id]
+  );
+  if (dup) throw ApiError.conflict('Price already exists for this category and date');
+  await pool.query(
+    'UPDATE scrap_prices SET category_id = ?, price_per_kg = ?, valid_date = ?, is_active = ? WHERE id = ?',
+    [categoryId, price, validDate, isActive, id]
+  );
+  await writeAudit({ actor: req.user, action: 'scrap.price.update', entity: 'scrap_prices', entityId: id, req });
+  const [[row]] = await pool.query('SELECT * FROM scrap_prices WHERE id = ?', [id]);
+  sendSuccess(res, priceOut(row), 'Scrap price updated');
+}));
+
+router.delete('/prices/:id', requirePermission('scrap.manage'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) throw ApiError.badRequest('Valid id required');
+  const [result] = await pool.query('DELETE FROM scrap_prices WHERE id = ?', [id]);
+  if (!result.affectedRows) throw ApiError.notFound('Scrap price not found');
+  await writeAudit({ actor: req.user, action: 'scrap.price.delete', entity: 'scrap_prices', entityId: id, req });
+  sendSuccess(res, null, 'Scrap price deleted');
 }));
 
 module.exports = router;

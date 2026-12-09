@@ -280,6 +280,32 @@ const paths = {
     }),
   },
 
+  // ---- SOS department toll-free contacts ----
+  '/admin/sos/department-contacts': {
+    get: admin({
+      summary: 'List department toll-free contacts',
+      responses: { 200: ok(null, [{ id: 1, name: 'Police', phone: '100', sort_order: 0, is_active: 1 }]) },
+    }),
+    post: admin({
+      summary: 'Create department contact',
+      requestBody: body({ type: 'object', required: ['name', 'phone'], properties: { name: { type: 'string' }, phone: { type: 'string' }, sort_order: { type: 'integer' }, is_active: { type: 'integer' } } }),
+      responses: { 201: created(null), 400: { $ref: '#/components/responses/ValidationError' } },
+    }),
+  },
+  '/admin/sos/department-contacts/{id}': {
+    put: admin({
+      summary: 'Update department contact',
+      parameters: [{ $ref: '#/components/parameters/idPath' }],
+      requestBody: body({ type: 'object', properties: { name: { type: 'string' }, phone: { type: 'string' }, sort_order: { type: 'integer' }, is_active: { type: 'integer' } } }),
+      responses: { 200: ok(null, null) },
+    }),
+    delete: admin({
+      summary: 'Delete department contact',
+      parameters: [{ $ref: '#/components/parameters/idPath' }],
+      responses: { 200: ok(null, null) },
+    }),
+  },
+
   // ================= SERVICES (modules + categories) =================
   '/admin/services/modules': {
     get: admin({
@@ -774,7 +800,12 @@ const paths = {
   '/admin/support': {
     get: admin({
       summary: 'List support tickets',
-      parameters: [{ name: 'status', in: 'query', schema: { type: 'string' } }, { $ref: '#/components/parameters/page' }],
+      parameters: [
+        { name: 'status', in: 'query', schema: { type: 'string' } },
+        { name: 'category', in: 'query', schema: { type: 'string', description: 'e.g. online_fraud, hr_recruitment, general' } },
+        { name: 'search', in: 'query', schema: { type: 'string' } },
+        { $ref: '#/components/parameters/page' },
+      ],
       responses: { 200: okPaginated(null) },
     }),
   },

@@ -41,6 +41,30 @@ const paths = {
     },
   },
 
+  '/scrap-waste/prices': {
+    get: {
+      tags: ['ScrapWaste'],
+      summary: 'Daily scrap price card (per kg) + T&C',
+      description: 'Prices for `date` (default today, YYYY-MM-DD). Returns `terms` from admin settings (scrap_price_terms) - price may vary +-2% after site survey.',
+      security: noSecurity,
+      parameters: [{ name: 'date', in: 'query', schema: { type: 'string', format: 'date' } }],
+      responses: {
+        200: ok(null, {
+          success: true,
+          message: 'Scrap price card retrieved successfully',
+          data: {
+            date: '2026-12-09',
+            terms: 'T&C: Price may vary after the actual survey at site (+-2% variation in price may be applicable).',
+            items: [
+              { id: 1, category_id: 1, category_name: 'Paper & Newspapers', category_code: 'PAPER', price_per_kg: 12.5, valid_date: '2026-12-09' },
+              { id: 2, category_id: 3, category_name: 'Iron & Steel Scraps', category_code: 'IRON_STEEL', price_per_kg: 28, valid_date: '2026-12-09' },
+            ],
+          },
+        }, 'Scrap price card retrieved successfully'),
+      },
+    },
+  },
+
   '/scrap-waste/pickup-request': {
     post: {
       tags: ['ScrapWaste'],
@@ -364,6 +388,39 @@ const paths = {
       description: 'Requires `scrap.manage`. Stored request strings unaffected; use is_active to hide instead.',
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', example: 1 } }],
       responses: { 200: ok(null, null, 'Pickup slot deleted'), 401: { $ref: '#/components/responses/Unauthorized' }, 403: { $ref: '#/components/responses/Forbidden' }, 404: { $ref: '#/components/responses/NotFound' } },
+    }),
+  },
+
+  // ---- Daily price card (per category, per kg) ----
+  '/admin/scrap/prices': {
+    get: admin({
+      summary: 'List scrap prices (filter by date)',
+      parameters: [{ name: 'date', in: 'query', schema: { type: 'string', format: 'date' } }],
+      responses: { 200: ok(null, { items: [{ id: 1, category_id: 1, category_name: 'Paper & Newspapers', price_per_kg: 12.5, valid_date: '2026-12-09', is_active: true }], terms: 'T&C: ...' }, 'Scrap prices retrieved successfully') },
+    }),
+    post: admin({
+      summary: 'Create scrap price row',
+      description: 'Requires `scrap.manage`. 409 if category+date already priced.',
+      requestBody: body({ type: 'object', required: ['category_id', 'price_per_kg', 'valid_date'], properties: {
+        category_id: { type: 'integer', example: 1 },
+        price_per_kg: { type: 'number', example: 12.5 },
+        valid_date: { type: 'string', format: 'date', example: '2026-12-09' },
+        is_active: { type: 'integer' },
+      } }),
+      responses: { 201: created(null), 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+  },
+  '/admin/scrap/prices/{id}': {
+    patch: admin({
+      summary: 'Update scrap price',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+      requestBody: body({ type: 'object', properties: { category_id: { type: 'integer' }, price_per_kg: { type: 'number' }, valid_date: { type: 'string', format: 'date' }, is_active: { type: 'integer' } } }),
+      responses: { 200: ok(null, null, 'Scrap price updated'), 409: { $ref: '#/components/responses/Conflict' } },
+    }),
+    delete: admin({
+      summary: 'Delete scrap price',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+      responses: { 200: ok(null, null, 'Scrap price deleted') },
     }),
   },
 };

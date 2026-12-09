@@ -2,6 +2,15 @@
 // Hardcoded: admin CRUD nei, stable IDs mobile app er jonno.
 const SOS_CATEGORIES = [
   {
+    id: 10,
+    code: 'GENERAL',
+    name: 'Online Fraud & Scam',
+    subtitle: 'UPI, phishing, investment and digital payment fraud reports',
+    helpline: '1930',
+    theme_color: '#1E293B',
+    image_url: 'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?w=700&auto=format&fit=crop&q=80',
+  },
+  {
     id: 1,
     code: 'MEDICAL',
     name: 'Medical Emergency',
@@ -67,8 +76,8 @@ const SOS_CATEGORIES = [
   {
     id: 8,
     code: 'UTILITY',
-    name: 'Electrical & Utility Emergency',
-    subtitle: 'Electric shock, fallen wires, gas leaks and water hazards',
+    name: 'Workplace Emergency',
+    subtitle: 'Workplace hazards, electrical dangers and utility failures',
     helpline: '1912',
     theme_color: '#F59E0B',
     image_url: 'https://images.unsplash.com/photo-1473341304170-971dccb5ac1e?w=700&auto=format&fit=crop&q=80',
@@ -81,15 +90,6 @@ const SOS_CATEGORIES = [
     helpline: null,
     theme_color: '#059669',
     image_url: 'https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=700&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 10,
-    code: 'GENERAL',
-    name: 'General Emergency / Other',
-    subtitle: 'Any other critical emergency situation requiring quick help',
-    helpline: '112',
-    theme_color: '#1E293B',
-    image_url: 'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?w=700&auto=format&fit=crop&q=80',
   },
 ];
 

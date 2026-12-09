@@ -15,6 +15,7 @@ router.use('/sos', require('../modules/sos/routes.public'));
 router.use('/legal-advisory', require('../modules/legal/routes.public'));
 router.use('/hotel-bookings', require('../modules/hotel/routes.public'));
 router.use('/scrap-waste', require('../modules/scrap/routes.public'));
+router.use('/waste', require('../modules/waste/routes.public'));
 router.use('/admissions', require('../modules/admissions/routes.public'));
 
 // Customer app
@@ -38,6 +39,7 @@ router.use('/vendor', require('../modules/jobs/routes.vendor'));
   router.use('/vendor/notifications', require('../modules/notifications/routes.vendor'));
   router.use('/vendor/support', require('../modules/support/routes.customer'));
   router.use('/vendor/support/messages', require('../modules/support/routes.customer'));
+  router.use('/vendor/waste', require('../modules/waste/routes.vendor'));
 
   // Field Technician app
   router.use('/technician', require('../modules/technicians/routes'));
@@ -53,6 +55,7 @@ router.use('/admin/sos', require('../modules/sos/routes.admin'));
 router.use('/admin/legal', require('../modules/legal/routes.admin'));
 router.use('/admin/hotel', require('../modules/hotel/routes.admin'));
 router.use('/admin/scrap', require('../modules/scrap/routes.admin'));
+router.use('/admin/waste', require('../modules/waste/routes.admin'));
 router.use('/admin/services', require('../modules/services/routes.admin'));
 router.use('/admin/offers', require('../modules/offers/routes.admin').offers);
 router.use('/admin/coupons', require('../modules/offers/routes.admin').coupons);
