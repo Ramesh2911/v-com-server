@@ -35,6 +35,37 @@ router.get('/pickup-slots', asyncHandler(async (req, res) => {
   );
 }));
 
+/* ================= GET /prices?date=YYYY-MM-DD (daily price card) ================= */
+router.get('/prices', asyncHandler(async (req, res) => {
+  const date = req.query.date ? String(req.query.date) : new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw ApiError.badRequest('date must be YYYY-MM-DD');
+  const [rows] = await pool.query(
+    `SELECT id, category_id, price_per_kg, valid_date, is_active
+       FROM scrap_prices WHERE valid_date = ? AND is_active = 1
+      ORDER BY category_id`,
+    [date]
+  );
+  const [[termsRow]] = await pool.query(
+    "SELECT setting_value FROM settings WHERE setting_key = 'scrap_price_terms'"
+  );
+  const items = rows.map((r) => {
+    const cat = SCRAP_CATEGORIES.find((c) => c.id === Number(r.category_id)) || null;
+    return {
+      id: r.id,
+      category_id: Number(r.category_id),
+      category_name: cat ? cat.name : null,
+      category_code: cat ? cat.code : null,
+      price_per_kg: Number(r.price_per_kg),
+      valid_date: r.valid_date,
+    };
+  });
+  sendSuccess(
+    res,
+    { date, terms: termsRow ? termsRow.setting_value : null, items },
+    'Scrap price card retrieved successfully'
+  );
+}));
+
 /* ================= POST /pickup-request (multipart, photo optional) ================= */
 router.post(
   '/pickup-request',

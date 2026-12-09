@@ -132,6 +132,18 @@ router.get(
   })
 );
 
+// ---------- 1b. GET /department-contacts (toll-free numbers strip) ----------
+
+router.get(
+  '/department-contacts',
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query(
+      'SELECT id, name, phone FROM sos_department_contacts WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
+    );
+    sendSuccess(res, rows, 'Department contacts fetched successfully');
+  })
+);
+
 // ---------- 2. POST /send-otp ----------
 
 router.post(
@@ -187,6 +199,9 @@ router.post(
     const categoryId = Number(b.category_id);
     const category = byId(categoryId);
     if (!category) throw ApiError.badRequest('Invalid category_id');
+    if (category.code === 'GENERAL') {
+      throw ApiError.badRequest('Online Fraud & Scam is not an emergency - submit a fraud report instead');
+    }
 
     // photo (required)
     if (!req.file) throw ApiError.badRequest('Photo is required');
@@ -208,19 +223,24 @@ router.post(
       typeof b.is_for_other === 'string' ? b.is_for_other.toLowerCase() : b.is_for_other
     );
 
-    // conditional patient fields
+    // conditional patient fields (all optional - "Requesting For" is optional per spec)
     let otherName = null;
     let relationship = null;
     let otherPhone = null;
     if (isForOther) {
-      otherName = String(b.other_person_name || '').trim();
-      relationship = String(b.relationship || '').trim();
-      if (!otherName) throw ApiError.badRequest('other_person_name is required when is_for_other=true');
-      if (!relationship) throw ApiError.badRequest('relationship is required when is_for_other=true');
+      otherName = String(b.other_person_name || '').trim() || null;
+      relationship = String(b.relationship || '').trim() || null;
       if (b.other_person_phone) {
         otherPhone = normalizePhone(b.other_person_phone);
         if (!PHONE_RE.test(otherPhone)) throw ApiError.badRequest('Invalid other_person_phone');
       }
+    }
+
+    // alternative contact number (optional)
+    let altContact = null;
+    if (b.alt_contact_phone) {
+      altContact = normalizePhone(b.alt_contact_phone);
+      if (!PHONE_RE.test(altContact)) throw ApiError.badRequest('Invalid alt_contact_phone');
     }
 
     // description (required)
@@ -264,10 +284,10 @@ router.post(
     const [result] = await pool.query(
       `INSERT INTO sos_tickets
         (ticket_no, customer_id, description, latitude, longitude, address, priority, status,
-         category_id, photo_url, requester_phone, requester_location, is_for_other,
+         category_id, photo_url, requester_phone, alt_contact_phone, requester_location, is_for_other,
          other_person_name, relationship, other_person_phone, patient_location,
          special_instructions, verification_phone, responder_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         ticketNo,
         customerId,
@@ -280,6 +300,7 @@ router.post(
         categoryId,
         photoUrl,
         phone,
+        altContact,
         requesterLocation,
         isForOther ? 1 : 0,
         otherName,
@@ -317,6 +338,88 @@ router.post(
     }
 
     sendSuccess(res, payload, 'Emergency SOS Dispatched Successfully', 201);
+  })
+);
+
+// ---------- 4b. POST /fraud-report (online fraud -> normal support ticket) ----------
+
+router.post(
+  '/fraud-report',
+  dispatchLimiter,
+  optionalAuth,
+  sosPhotoUpload.single('screenshot'),
+  asyncHandler(async (req, res) => {
+    const b = req.body || {};
+
+    // customer: logged-in user or guest bound to OTP-verified phone
+    let customerId;
+    let userType = 'customer';
+    if (req.user && req.user.id) {
+      customerId = req.user.id;
+      userType = req.user.user_type || 'customer';
+    } else {
+      const phone = normalizePhone(b.phone);
+      assertValidPhone(phone);
+      const token = String(b.verification_token || '').trim();
+      if (!token) throw ApiError.badRequest('verification_token is required');
+      const decoded = readVerifyToken(token, SOS_PURPOSE);
+      if (decoded.phone !== phone) throw ApiError.badRequest('verification_token does not match phone');
+      customerId = await findOrCreateSosUser(phone, b.name);
+    }
+
+    const details = String(b.details || b.description || '').trim();
+    if (!details) throw ApiError.badRequest('details is required');
+
+    let amountLost = null;
+    if (b.amount_lost !== undefined && b.amount_lost !== null && b.amount_lost !== '') {
+      amountLost = Number(b.amount_lost);
+      if (Number.isNaN(amountLost) || amountLost < 0) throw ApiError.badRequest('Invalid amount_lost');
+    }
+    const suspectPhone = String(b.suspect_phone || '').trim() || null;
+    const suspectUpi = String(b.suspect_upi || '').trim() || null;
+
+    let screenshotUrl = null;
+    if (req.file) screenshotUrl = await uploadSosPhoto(req.file);
+
+    const lines = [details];
+    if (amountLost != null) lines.push(`Amount lost: INR ${amountLost}`);
+    if (suspectPhone) lines.push(`Suspect phone: ${suspectPhone}`);
+    if (suspectUpi) lines.push(`Suspect UPI / account: ${suspectUpi}`);
+    if (screenshotUrl) lines.push(`Screenshot: ${screenshotUrl}`);
+    const message = lines.join('\n');
+
+    const ticketNo = await generateTicketNo(pool, 'support');
+    const [result] = await pool.query(
+      `INSERT INTO support_tickets (ticket_no, user_id, user_type, subject, message, category, priority)
+       VALUES (?, ?, ?, ?, ?, 'online_fraud', 'high')`,
+      [ticketNo, customerId, userType, 'Online Fraud & Scam Report', message]
+    );
+
+    const [staff] = await pool.query(
+      `SELECT DISTINCT u.id FROM users u
+        JOIN role_permissions rp ON rp.role_id = u.role_id
+        JOIN permissions p ON p.id = rp.permission_id
+       WHERE p.code IN ('support.manage','modules.all') AND u.status = 'active'`
+    );
+    for (const s of staff) {
+      await notify({ userId: s.id, type: 'support', title: `Fraud report ${ticketNo}`, body: details.slice(0, 150) });
+    }
+
+    await writeAudit({
+      actor: req.user || null,
+      action: 'sos.fraud_report',
+      entity: 'support_tickets',
+      entityId: result.insertId,
+      details: { ticket_no: ticketNo, amount_lost: amountLost },
+      req,
+    });
+
+    sendSuccess(
+      res,
+      { id: result.insertId, ticket_no: ticketNo },
+      'Fraud report submitted. We will get back to you at the earliest.',
+      201
+    );
   })
 );
 

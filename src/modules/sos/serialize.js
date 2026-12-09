@@ -53,10 +53,9 @@ const serializeTicket = (row) => {
   if (!row) return null;
   const cat = row.category_id ? byId(row.category_id) : null;
   const isForOther = Boolean(row.is_for_other);
-  const patientName =
-    row.other_person_name && row.relationship
-      ? `${row.other_person_name} (${row.relationship})`
-      : row.other_person_name || null;
+  const patientName = row.other_person_name
+    ? (row.relationship ? `${row.other_person_name} (${row.relationship})` : row.other_person_name)
+    : null;
 
   return {
     id: row.id,
@@ -70,6 +69,7 @@ const serializeTicket = (row) => {
     dispatched_at: row.created_at,
     requester: {
       phone: row.requester_phone || row.customer_phone || null,
+      alt_contact_phone: row.alt_contact_phone || null,
       location: row.requester_location || row.address || null,
     },
     patient: {

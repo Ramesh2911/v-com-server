@@ -146,6 +146,77 @@ router.delete(
   })
 );
 
+// ---------- Department toll-free contacts (register BEFORE /:id) ----------
+
+router.get(
+  '/department-contacts',
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query(
+      'SELECT * FROM sos_department_contacts ORDER BY sort_order ASC, id ASC'
+    );
+    sendSuccess(res, rows, 'Department contacts fetched successfully');
+  })
+);
+
+router.post(
+  '/department-contacts',
+  requirePermission('sos.manage'),
+  asyncHandler(async (req, res) => {
+    const b = req.body || {};
+    const name = String(b.name || '').trim();
+    const phone = String(b.phone || '').trim();
+    if (!name) throw ApiError.badRequest('name is required');
+    if (!phone) throw ApiError.badRequest('phone is required');
+    const [result] = await pool.query(
+      'INSERT INTO sos_department_contacts (name, phone, sort_order, is_active) VALUES (?,?,?,?)',
+      [name, phone, Number(b.sort_order) || 0, b.is_active === undefined || b.is_active === null ? 1 : Number(b.is_active) ? 1 : 0]
+    );
+    await writeAudit({ actor: req.user, action: 'sos.dept_contact.create', entity: 'sos_department_contacts', entityId: result.insertId, details: { name }, req });
+    const [[row]] = await pool.query('SELECT * FROM sos_department_contacts WHERE id = ?', [result.insertId]);
+    sendSuccess(res, row, 'Department contact created', 201);
+  })
+);
+
+router.put(
+  '/department-contacts/:id',
+  requirePermission('sos.manage'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const [[existing]] = await pool.query('SELECT * FROM sos_department_contacts WHERE id = ?', [id]);
+    if (!existing) throw ApiError.notFound('Department contact not found');
+    const b = req.body || {};
+    const name = String(b.name !== undefined ? b.name : existing.name).trim();
+    const phone = String(b.phone !== undefined ? b.phone : existing.phone).trim();
+    if (!name) throw ApiError.badRequest('name is required');
+    if (!phone) throw ApiError.badRequest('phone is required');
+    await pool.query(
+      'UPDATE sos_department_contacts SET name = ?, phone = ?, sort_order = ?, is_active = ? WHERE id = ?',
+      [
+        name,
+        phone,
+        b.sort_order !== undefined ? Number(b.sort_order) || 0 : existing.sort_order,
+        b.is_active !== undefined ? (Number(b.is_active) ? 1 : 0) : existing.is_active,
+        id,
+      ]
+    );
+    await writeAudit({ actor: req.user, action: 'sos.dept_contact.update', entity: 'sos_department_contacts', entityId: id, req });
+    const [[row]] = await pool.query('SELECT * FROM sos_department_contacts WHERE id = ?', [id]);
+    sendSuccess(res, row, 'Department contact updated');
+  })
+);
+
+router.delete(
+  '/department-contacts/:id',
+  requirePermission('sos.manage'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const [result] = await pool.query('DELETE FROM sos_department_contacts WHERE id = ?', [id]);
+    if (!result.affectedRows) throw ApiError.notFound('Department contact not found');
+    await writeAudit({ actor: req.user, action: 'sos.dept_contact.delete', entity: 'sos_department_contacts', entityId: id, req });
+    sendSuccess(res, null, 'Department contact deleted');
+  })
+);
+
 // ---------- Tickets ----------
 
 router.get(
