@@ -33,6 +33,13 @@ const env = {
     apiSecret: process.env.CLOUDINARY_API_SECRET || '',
     folder: process.env.CLOUDINARY_FOLDER || 'v-com',
   },
+  cashfree: {
+    appId: process.env.CASHFREE_APP_ID || '',
+    secretKey: process.env.CASHFREE_SECRET_KEY || '',
+    env: process.env.CASHFREE_ENV || 'sandbox',
+    notifyUrl: process.env.CASHFREE_NOTIFY_URL || '',
+    webhookPublicKey: process.env.CASHFREE_WEBHOOK_PUBLIC_KEY || '',
+  },
   sms: {
     provider: process.env.SMS_PROVIDER || 'mock',
     fixedCode: process.env.OTP_FIXED_CODE || '123456',

@@ -17,6 +17,7 @@ router.use('/hotel-bookings', require('../modules/hotel/routes.public'));
 router.use('/scrap-waste', require('../modules/scrap/routes.public'));
 router.use('/waste', require('../modules/waste/routes.public'));
 router.use('/admissions', require('../modules/admissions/routes.public'));
+router.use('/consult', require('../modules/doctor/routes.public'));
 
 // Customer app
 router.use('/customer', require('../modules/requests/routes.customer'));
@@ -74,6 +75,7 @@ router.use('/admin/audit', require('../modules/audit/routes'));
 router.use('/admin/settings', require('../modules/settings/routes'));
 router.use('/admin/post-requests', require('../modules/submissions/routes.admin'));
 router.use('/admin/admissions', require('../modules/admissions/routes.admin'));
+router.use('/admin/doctors', require('../modules/doctor/routes.admin'));
 
 module.exports = router;
 
