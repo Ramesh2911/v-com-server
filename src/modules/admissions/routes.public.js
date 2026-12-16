@@ -188,6 +188,109 @@ router.get(
   })
 );
 
+/* ================= 3b. POST /admissions/eligibility-check =================
+   Body: { institute_id | id, stream?, marks_percentage? }
+   - stream/marks omitted  → returns parsed criteria only (eligible: null)
+   - both provided         → evaluates criteria and returns eligible + message   Client rule: criteria like "SCIENCE STREAM" + "PHYSICS & MATHS % = 50%"
+   are parsed from each course's free-text `eligibility` field. */
+
+const STREAM_TOKENS = [
+  { key: 'science', re: /\bscience\b|\bpcm\b|\bpcb\b|\bphysics\b|\bchemistry\b|\bbiology\b|\bmedical\b|\bengineering\b/i },
+  { key: 'commerce', re: /\bcommerce\b|\bbusiness studies\b|\baccountancy\b/i },
+  { key: 'arts', re: /\barts\b|\bhumanities\b/i },
+];
+
+const parseCriteria = (course) => {
+  const text = cleanStr(course.eligibility || course.eligibility_text || '');
+  const pct = text.match(/(\d+(?:\.\d+)?)\s*%/);
+  const minMarks = pct ? Number(pct[1]) : null;
+  const required = STREAM_TOKENS.filter((s) => s.re.test(text)).map((s) => s.key);
+  return {
+    course_name: cleanStr(course.course_name || course.name || '') || null,
+    eligibility_text: text || null,
+    min_marks: minMarks,
+    required_streams: required,
+    criteria_known: minMarks !== null || required.length > 0,
+  };
+};
+
+/* Evaluate one criterion: definite mismatch → false; unknown side never blocks. */
+const evaluateOne = (c, streamLc, marks) => {
+  const streamOk = c.required_streams.length === 0 ? null : c.required_streams.some((k) => streamLc.includes(k));
+  const marksOk = c.min_marks === null ? null : marks >= c.min_marks;
+  const eligible = c.criteria_known
+    ? marksOk !== false && streamOk !== false && (marksOk === true || streamOk === true)
+    : null;
+  return { ...c, stream_ok: streamOk, marks_ok: marksOk, eligible };
+};
+
+router.post(
+  '/eligibility-check',
+  asyncHandler(async (req, res) => {
+    const b = req.body || {};
+    const rawId = b.institute_id !== undefined && b.institute_id !== null && b.institute_id !== '' ? b.institute_id : b.id;
+    const id = parseColPk(rawId);
+    if (!id) throw ApiError.badRequest('institute_id is required (col-{id} or numeric id)');
+
+    const stream = cleanStr(b.stream);
+    const hasMarks = b.marks_percentage !== undefined && b.marks_percentage !== null && b.marks_percentage !== '';
+    let marks = null;
+    if (hasMarks) {
+      marks = Number(b.marks_percentage);
+      if (Number.isNaN(marks) || marks < 0 || marks > 100) {
+        throw ApiError.badRequest('marks_percentage must be a number between 0 and 100');
+      }
+    }
+
+    const [[inst]] = await pool.query(
+      `SELECT v.id, v.institute_name, v.stream_category, v.courses FROM vendor_admissions v
+        WHERE v.id = ? AND ${APPROVED}`,
+      [id]
+    );
+    if (!inst) throw ApiError.notFound('Institute not found');
+
+    const courses = parseJson(inst.courses, []);
+    const base = courses.map(parseCriteria);
+
+    const evaluating = Boolean(stream && hasMarks);
+    const streamLc = stream.toLowerCase();
+    const criteria = evaluating
+      ? base.map((c) => evaluateOne(c, streamLc, marks))
+      : base.map((c) => ({ ...c, stream_ok: null, marks_ok: null, eligible: null }));
+
+    const anyEligible = evaluating && criteria.some((c) => c.eligible === true);
+    const anyKnown = criteria.some((c) => c.criteria_known);
+    const firstEligible = criteria.find((c) => c.eligible === true);
+
+    let eligible = null;
+    let message;
+    if (!evaluating) {
+      message = 'Major admission criteria listed below. Enter your stream and marks to check eligibility.';
+    } else if (anyEligible) {
+      eligible = true;
+      message = `YOU ARE ELIGIBLE TO APPLY FOR THIS COURSE IN ${String(inst.institute_name).toUpperCase()}`;
+    } else if (!anyKnown) {
+      eligible = null;
+      message = 'Eligibility criteria for this institute are not available yet. Please contact the counsellor for details.';
+    } else {
+      eligible = false;
+      message = 'You do not meet the minimum eligibility criteria for this course.';
+    }
+
+    sendSuccess(res, {
+      institute_id: `col-${inst.id}`,
+      institute_name: inst.institute_name,
+      stream_category: inst.stream_category || null,
+      stream: stream || null,
+      marks_percentage: marks,
+      eligible,
+      message,
+      apply_allowed: eligible === true,
+      criteria,
+    }, 'Eligibility checked successfully');
+  })
+);
+
 /* ================= 4. POST /admissions/applications ================= */
 router.post(
   '/applications',

@@ -8,6 +8,7 @@ const { requestUpload, classifyFileType, toPublicUrl } = require('../../middlewa
 const { generateTicketNo } = require('../../utils/ticketNo');
 const { notify, staffWithPermission } = require('../../utils/notify');
 const { getPagination } = require('../../utils/pagination');
+const { recordVendorDefault } = require('../../utils/vendorDefaults');
 
 router.use(authMiddleware);
 
@@ -99,6 +100,7 @@ const addressListBlock = (a) =>
 const addressDetailBlock = (a) =>
   a && {
     id: a.id,
+    label: a.label || null,
     line1: a.line1,
     line2: a.line2 || null,
     landmark: a.landmark || null,
@@ -246,6 +248,10 @@ const createBooking = asyncHandler(async (req, res) => {
   if (!TIME_RE.test(String(scheduled_time))) {
     throw ApiError.badRequest('scheduled_time must be HH:mm (24hr)');
   }
+  const specialInstructions =
+    b.special_instructions == null || String(b.special_instructions).trim() === ''
+      ? null
+      : String(b.special_instructions).trim().slice(0, 500);
 
   const [[svc]] = await pool.query(
     `SELECT c.id, c.name, c.price, c.module_id, m.name AS module_name
@@ -264,10 +270,10 @@ const createBooking = asyncHandler(async (req, res) => {
   const ticketNo = await generateTicketNo(pool, 'request');
   const [result] = await pool.query(
     `INSERT INTO requests (ticket_no, customer_id, module_id, category_id, title, site_location, city,
-       latitude, longitude, priority, source, scheduled_date, scheduled_time, address_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'normal', 'app', ?, ?, ?)`,
+       latitude, longitude, priority, source, scheduled_date, scheduled_time, address_id, special_instructions)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'normal', 'app', ?, ?, ?, ?)`,
     [ticketNo, req.user.id, svc.module_id, svc.id, svc.name, addr.line1, addr.city,
-     addr.latitude, addr.longitude, scheduled_date, scheduled_time, addr.id]
+     addr.latitude, addr.longitude, scheduled_date, scheduled_time, addr.id, specialInstructions]
   );
   const id = result.insertId;
   const bookingRef = `BK-${new Date().getFullYear()}-${id}`;
@@ -297,6 +303,7 @@ const createBooking = asyncHandler(async (req, res) => {
       scheduled_at: scheduledAt(scheduled_date, scheduled_time),
       service: { id: svc.id, name: svc.name, category: svc.module_name },
       address: { id: addr.id, line1: addr.line1, city: addr.city },
+      special_instructions: specialInstructions,
       created_at: row.created_at,
     },
     'Booking created successfully',
@@ -636,6 +643,7 @@ router.get(
       updated_at: row.updated_at,
       service: serviceBlock(row, { withPrice: true }),
       address: addressDetailBlock(addr),
+      special_instructions: row.special_instructions || null,
       provider,
       payment: paymentDetailBlock(priceTotal),
       timeline: buildTimeline(row, history),
@@ -660,7 +668,7 @@ router.get(
 
 const cancelHandler = asyncHandler(async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT id, status FROM requests WHERE id = ? AND customer_id = ?`,
+    `SELECT id, status, assigned_vendor_id FROM requests WHERE id = ? AND customer_id = ?`,
     [req.params.id, req.user.id]
   );
   if (!rows.length) throw ApiError.notFound('Request not found');
@@ -673,6 +681,10 @@ const cancelHandler = asyncHandler(async (req, res) => {
   }
   const reason = req.body && req.body.reason ? String(req.body.reason).trim() : null;
   await pool.query(`UPDATE requests SET status = 'cancelled' WHERE id = ?`, [req.params.id]);
+  // vendor default: cancelled while assigned counts against the vendor
+  if (rows[0].assigned_vendor_id) {
+    await recordVendorDefault(rows[0].assigned_vendor_id, { request_id: rows[0].id });
+  }
   const note = reason ? `Cancelled by customer: ${reason}` : 'Cancelled by customer';
   const [h] = await pool.query(
     `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, 'cancelled', ?, ?)`,

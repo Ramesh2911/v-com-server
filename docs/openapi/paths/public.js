@@ -297,6 +297,58 @@ const paths = {
       },
     },
   },
+  '/admissions/eligibility-check': {
+    post: {
+      tags: ['Public'], summary: 'Check course admission eligibility', security: noSecurity,
+      description: 'Parses each course free-text `eligibility` (min % + stream keywords). Without stream/marks returns criteria only (eligible: null). With both returns eligible + client message "YOU ARE ELIGIBLE TO APPLY FOR THIS COURSE IN {INSTITUTE}".',
+      requestBody: body({ type: 'object', required: ['institute_id'], properties: {
+        institute_id: { type: 'string', description: 'col-{id} or numeric id', example: 'col-1' },
+        stream: { type: 'string', description: 'Applicant stream, e.g. Science (PCM)', example: 'Science (PCM)' },
+        marks_percentage: { type: 'number', minimum: 0, maximum: 100, example: 55 },
+      } }, { institute_id: 'col-1', stream: 'Science (PCM)', marks_percentage: 55 }),
+      responses: {
+        200: ok(null, {
+          institute_id: 'col-1', institute_name: 'John College of Engineering', stream_category: 'Engineering',
+          stream: 'Science (PCM)', marks_percentage: 55, eligible: true,
+          message: 'YOU ARE ELIGIBLE TO APPLY FOR THIS COURSE IN JOHN COLLEGE OF ENGINEERING',
+          apply_allowed: true,
+          criteria: [{ course_name: 'Diploma in Mechanical Engineering', eligibility_text: '10+2 Science Stream (PCM), Physics & Maths 50%', min_marks: 50, required_streams: ['science'], criteria_known: true, stream_ok: true, marks_ok: true, eligible: true }],
+        }, 'Eligibility checked successfully'),
+        400: { $ref: '#/components/responses/ValidationError' },
+        404: { $ref: '#/components/responses/NotFound' },
+      },
+    },
+  },
+
+  // ===================== SUPPORT (public) =====================
+  '/support': {
+    get: {
+      tags: ['Public'], summary: 'Support config (phone, inbound hours, open-now)', security: noSecurity,
+      description: 'Inbound customer support window (default 09:00-18:00 Asia/Kolkata). chatbot_available is always true (24/7).',
+      responses: {
+        200: ok(null, {
+          phone: '+91 98765 43210', email: 'support@veecando.in',
+          window_start: '09:00', window_end: '18:00', timezone: 'Asia/Kolkata',
+          current_time: '16:14', is_open_now: true, chatbot_available: true,
+        }),
+      },
+    },
+  },
+  '/support/track/{ticket_no}': {
+    get: {
+      tags: ['Public'], summary: 'Track support ticket status by ticket number', security: noSecurity,
+      description: 'Public lookup — returns status only (no customer PII). Ticket format VCOM-SUP-000001.',
+      parameters: [{ name: 'ticket_no', in: 'path', required: true, schema: { type: 'string' }, example: 'VCOM-SUP-000001' }],
+      responses: {
+        200: ok(null, {
+          ticket_no: 'VCOM-SUP-000001', subject: 'Payment not reflected', category: null,
+          priority: 'normal', status: 'in_progress', reply: 'Working on it', replied_at: '2026-12-10T10:00:00.000Z',
+          created_at: '2026-12-09T08:30:00.000Z', updated_at: '2026-12-10T10:00:00.000Z',
+        }, 'Support ticket tracked successfully'),
+        404: { $ref: '#/components/responses/NotFound' },
+      },
+    },
+  },
 };
 
 module.exports = paths;

@@ -2,6 +2,9 @@ const router = require('express').Router();
 const pool = require('../../config/db');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiError = require('../../utils/ApiError');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
+const { assertNotSuspended } = require('../../middlewares/vendorSuspension');
+const { resetVendorDefaults } = require('../../utils/vendorDefaults');
 const { sendSuccess } = require('../../utils/response');
 const { authMiddleware } = require('../../middlewares/auth');
 const { jobUpload, classifyFileType, toPublicUrl } = require('../../middlewares/upload');
@@ -12,6 +15,7 @@ router.use(authMiddleware);
 
 const requireVendor = (req, res, next) => {
   if (!req.user.vendor) return next(ApiError.forbidden('Vendor account required'));
+  if (req.user.vendor.status === 'blacklisted') return next(ApiError.forbidden(VENDOR_RESTRICTION_MSG));
   next();
 };
 
@@ -44,6 +48,7 @@ router.get(
 router.post(
   '/jobs',
   requireVendor,
+  assertNotSuspended,
   asyncHandler(async (req, res) => {
     const { request_id, schedule_date, amount } = req.body;
     const vendorId = req.user.vendor.id;
@@ -60,7 +65,7 @@ router.post(
         ORDER BY created_at DESC LIMIT 1`,
       [request_id, vendorId]
     );
-    // idempotent: assignment may have auto-opened the job already — never create a duplicate
+    // idempotent: assignment may have auto-opened the job already â€” never create a duplicate
     const [[existing]] = await pool.query(
       `SELECT id, job_no FROM jobs WHERE request_id = ? AND vendor_id = ? ORDER BY id LIMIT 1`,
       [request_id, vendorId]
@@ -154,14 +159,15 @@ router.post(
       await pool.query('UPDATE requests SET status = ? WHERE id = ?', [newReqStatus, job.request_id]);
       await pool.query(
         `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, ?, ?, ?)`,
-        [job.request_id, newReqStatus, `Job ${job.job_no} → ${stage}`, req.user.id]
+        [job.request_id, newReqStatus, `Job ${job.job_no} â†’ ${stage}`, req.user.id]
       );
+      if (stage === 'completed') await resetVendorDefaults(job.vendor_id);
     }
     const [[request]] = await pool.query('SELECT customer_id, ticket_no FROM requests WHERE id = ?', [job.request_id]);
     if (request) {
       await notify({
         userId: request.customer_id, event: 'job_stage_updated', type: 'job',
-        title: `Job ${job.job_no} — ${stage.replace('_', ' ')}`,
+        title: `Job ${job.job_no} â€” ${stage.replace('_', ' ')}`,
         data: { job_no: job.job_no, stage },
       });
     }

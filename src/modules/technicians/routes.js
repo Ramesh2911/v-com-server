@@ -7,6 +7,7 @@ const { authMiddleware } = require('../../middlewares/auth');
 const { jobUpload, classifyFileType, toPublicUrl } = require('../../middlewares/upload');
 const { generateTicketNo } = require('../../utils/ticketNo');
 const { notify } = require('../../utils/notify');
+const { resetVendorDefaults } = require('../../utils/vendorDefaults');
 
 router.use(authMiddleware);
 
@@ -905,6 +906,7 @@ router.post(
         `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, 'completed', ?, ?)`,
         [job.request_id, `Job ${job.job_no} → completed`, req.user.id]
       );
+      if (job.vendor_id) await resetVendorDefaults(job.vendor_id);
     }
     try {
       await notify({

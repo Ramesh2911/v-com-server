@@ -2,17 +2,21 @@ const router = require('express').Router();
 const pool = require('../../config/db');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiError = require('../../utils/ApiError');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
+const { assertNotSuspended } = require('../../middlewares/vendorSuspension');
 const { sendSuccess } = require('../../utils/response');
 const { authMiddleware } = require('../../middlewares/auth');
 const { getPagination } = require('../../utils/pagination');
 const { writeAudit } = require('../../utils/audit');
 const { toPublicUrl } = require('../../middlewares/upload');
 const { generateTicketNo } = require('../../utils/ticketNo');
+const { notify } = require('../../utils/notify');
 
 router.use(authMiddleware);
 
 const requireApprovedVendor = (req, res, next) => {
   if (!req.user.vendor) return next(ApiError.forbidden('Vendor account required'));
+  if (req.user.vendor.status === 'blacklisted') return next(ApiError.forbidden(VENDOR_RESTRICTION_MSG));
   if (req.user.vendor.status !== 'approved') return next(ApiError.forbidden('Vendor account is not approved'));
   next();
 };
@@ -256,6 +260,7 @@ router.get(
 router.put(
   '/bookings/:id/action',
   requireApprovedVendor,
+  assertNotSuspended,
   asyncHandler(async (req, res) => {
     const vendorId = req.user.vendor.id;
     const { action, reason } = req.body || {};
@@ -309,6 +314,7 @@ router.put(
 router.post(
   '/bookings/:id/assign',
   requireApprovedVendor,
+  assertNotSuspended,
   asyncHandler(async (req, res) => {
     const vendorId = req.user.vendor.id;
     const r = await resolveBooking(req.params.id, vendorId);
@@ -348,6 +354,22 @@ router.post(
        SELECT id, status, ?, ? FROM requests WHERE id = ?`,
       [`Technician assigned: ${tech.name}`, req.user.id, r.id]
     );
+    // customer notification — technician assigned + vendor contact (customer care can connect)
+    const [[vRow]] = await pool.query(
+      `SELECT u.phone FROM vendors v JOIN users u ON u.id = v.user_id WHERE v.id = ?`,
+      [vendorId]
+    );
+    const vendorContact = (vRow && vRow.phone) || null;
+    await notify({
+      userId: r.customer_id,
+      event: null, // explicit body — template would drop the vendor contact line
+      type: 'request',
+      title: `Request ${r.ticket_no} assigned`,
+      body: vendorContact
+        ? `Technician ${tech.name} assigned. Vendor contact: ${vendorContact}`
+        : `Technician ${tech.name} assigned.`,
+      data: { ticket_no: r.ticket_no, status: 'assigned', vendor_contact: vendorContact },
+    });
     await writeAudit({
       actor: req.user,
       action: 'booking.assign_technician',

@@ -48,10 +48,13 @@ const saveToDisk = async (buffer, subfolder, filename) => {
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 const PHONE_RE = /^(\d{10}|\+91\d{10})$/;
 
+const JOB_TYPES = ['full_time', 'part_time'];
+
 const toAppView = (r) => ({
   id: r.id,
   application_ref: r.application_ref,
   role: r.role || null,
+  job_type: r.job_type || 'full_time',
   status: r.status,
   name: r.name,
   email: r.email,
@@ -78,6 +81,10 @@ router.post(
     if (!EMAIL_RE.test(String(email).trim())) throw ApiError.badRequest('email is invalid');
     const phoneNorm = String(phone).replace(/[\s-]/g, '');
     if (!PHONE_RE.test(phoneNorm)) throw ApiError.badRequest('phone must be a 10 digit mobile number');
+    const jobType = b.job_type == null || b.job_type === '' ? 'full_time' : String(b.job_type);
+    if (!JOB_TYPES.includes(jobType)) {
+      throw ApiError.badRequest(`job_type must be one of: ${JOB_TYPES.join(', ')}`);
+    }
 
     const files = req.files || [];
     const cv = files.find((f) => f.fieldname === 'cv');
@@ -113,8 +120,8 @@ router.post(
     const applicationRef = `JOB-${new Date().getFullYear()}-${String(Number(n) + 1).padStart(3, '0')}`;
 
     const [result] = await pool.query(
-      `INSERT INTO job_applications (user_id, application_ref, name, email, phone, address, role, avatar, cv, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'under_review')`,
+      `INSERT INTO job_applications (user_id, application_ref, name, email, phone, address, role, job_type, avatar, cv, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'under_review')`,
       [
         req.user.id,
         applicationRef,
@@ -123,6 +130,7 @@ router.post(
         phoneNorm,
         String(address).trim(),
         role ? String(role).trim().slice(0, 120) : null,
+        jobType,
         avatarStored,
         cvStored,
       ]
@@ -140,6 +148,7 @@ router.post(
         phone: row.phone,
         address: row.address,
         role: row.role,
+        job_type: row.job_type || 'full_time',
         avatar_url: toPublicUrl(row.avatar),
         cv_url: toPublicUrl(row.cv),
         submitted_at: row.submitted_at,
@@ -156,7 +165,7 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const [rows] = await pool.query(
-      `SELECT id, application_ref, role, status, submitted_at
+      `SELECT id, application_ref, role, job_type, status, submitted_at
          FROM job_applications
         WHERE user_id = ?
         ORDER BY submitted_at DESC, id DESC
@@ -170,6 +179,7 @@ router.get(
           id: r.id,
           application_ref: r.application_ref,
           role: r.role || null,
+          job_type: r.job_type || 'full_time',
           status: r.status,
           submitted_at: r.submitted_at,
         })),

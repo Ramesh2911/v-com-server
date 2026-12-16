@@ -2,6 +2,7 @@ const express = require('express');
 const pool = require('../../config/db');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiError = require('../../utils/ApiError');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
 const { sendSuccess } = require('../../utils/response');
 const { writeAudit } = require('../../utils/audit');
 const { authMiddleware } = require('../../middlewares/auth');
@@ -30,6 +31,7 @@ router.use(authMiddleware);
 
 const requireVendor = (req, res, next) => {
   if (!req.user || !req.user.vendor) return next(ApiError.forbidden('No provider account found for this user'));
+  if (req.user.vendor.status === 'blacklisted') return next(ApiError.forbidden(VENDOR_RESTRICTION_MSG));
   next();
 };
 
@@ -54,7 +56,7 @@ const validIsoDate = (s) => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 };
 
-/* accepts YYYY-MM-DD | 20 Dec 2026 | 20/12/2026 → stores YYYY-MM-DD */
+/* accepts YYYY-MM-DD | 20 Dec 2026 | 20/12/2026 â†’ stores YYYY-MM-DD */
 const cleanDate = (v, field, { required = false } = {}) => {
   if (v === undefined || v === null || asStr(v) === '') {
     if (required) throw ApiError.badRequest(`${field} is required`);
@@ -134,7 +136,7 @@ const cleanPhone = (v, field, { required = false } = {}) => {
   return s;
 };
 
-/* array helper — JSON string/array; CSV fallback for plain string fields */
+/* array helper â€” JSON string/array; CSV fallback for plain string fields */
 const cleanArray = (v, field, { required = false, max = 50, objects = false } = {}) => {
   if (v === undefined || v === null || v === '') {
     if (required) throw ApiError.badRequest(`${field} is required`);
@@ -168,7 +170,7 @@ const firstPhoto = async (req, folder) => {
   return f ? uploadVendorPhoto(f, folder) : null;
 };
 
-// multi-image: upload ALL files (order preserved) — returns array of urls
+// multi-image: upload ALL files (order preserved) â€” returns array of urls
 const uploadVendorPhotos = async (req, folder) => {
   const urls = [];
   for (const f of req.files || []) urls.push(await uploadVendorPhoto(f, folder));
@@ -224,7 +226,7 @@ router.patch('/sos-categories/:id/status', requireVendor, asyncHandler(async (re
   const [[row]] = await pool.query('SELECT * FROM vendor_sos_categories WHERE id = ?', [req.params.id]);
   if (!row) throw ApiError.notFound('SOS category not found');
   if (row.vendor_id === null || row.vendor_id === undefined) {
-    // master/system row → per-vendor override (base row untouched; other vendors unaffected)
+    // master/system row â†’ per-vendor override (base row untouched; other vendors unaffected)
     if (Boolean(isActive) === Boolean(row.is_active)) {
       await pool.query('DELETE FROM vendor_sos_overrides WHERE vendor_id = ? AND category_id = ?', [req.user.vendor.id, row.id]);
     } else {
@@ -319,7 +321,7 @@ router.post('/offers', requireVendor, vendorPhotosUpload.any(), asyncHandler(asy
   const images = await uploadVendorPhotos(req, 'offers'); // up to 5, order preserved
   const image_url = images[0] || null; // cover = first image
 
-  /* doc extras (optional — customer offers module) */
+  /* doc extras (optional â€” customer offers module) */
   const category_id = cleanStr(b.category_id, 'category_id', { max: 20 });
   if (category_id) {
     const [[cat]] = await pool.query('SELECT id FROM offer_categories WHERE id = ?', [category_id]);

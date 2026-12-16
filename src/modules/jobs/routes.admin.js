@@ -9,6 +9,7 @@ const { getPagination } = require('../../utils/pagination');
 const { toPublicUrl } = require('../../middlewares/upload');
 const { writeAudit } = require('../../utils/audit');
 const { notify } = require('../../utils/notify');
+const { recordVendorDefault, resetVendorDefaults } = require('../../utils/vendorDefaults');
 
 router.use(authMiddleware, requirePermission('jobs.view'));
 
@@ -100,6 +101,8 @@ router.patch(
     const reqStatusMap = { scheduled: 'scheduled', in_progress: 'in_progress', awaiting_approval: 'in_progress', completed: 'completed', cancelled: 'cancelled' };
     if (reqStatusMap[stage]) {
       await pool.query('UPDATE requests SET status = ? WHERE id = ?', [reqStatusMap[stage], job.request_id]);
+      if (stage === 'completed') await resetVendorDefaults(job.vendor_id);
+      if (stage === 'cancelled') await recordVendorDefault(job.vendor_id, { job_id: job.id });
     }
     const [[request]] = await pool.query('SELECT customer_id FROM requests WHERE id = ?', [job.request_id]);
     const [[vendor]] = await pool.query('SELECT user_id FROM vendors WHERE id = ?', [job.vendor_id]);

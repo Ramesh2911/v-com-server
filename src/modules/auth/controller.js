@@ -10,6 +10,7 @@ const { signAccessToken, signRefreshToken, verifyRefreshToken, loadUserPermissio
 const { writeAudit } = require('../../utils/audit');
 const { uploadKycFiles, toPublicUrl } = require('../../middlewares/upload');
 const otp = require('./otp.service');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
 
 const publicUser = (u) => ({
   id: u.id,
@@ -296,6 +297,9 @@ exports.otpVerify = asyncHandler(async (req, res) => {
         status: tech.status,
       });
     }
+    // VM2: blacklisted vendor — field technicians lose access too
+    const [[ownVendor]] = await pool.query('SELECT status FROM vendors WHERE id = ?', [tech.vendor_id]);
+    if (ownVendor && ownVendor.status === 'blacklisted') throw ApiError.forbidden(VENDOR_RESTRICTION_MSG);
     const user = await ensureTechnicianUser(tech);
     if (user.status !== 'active') throw ApiError.forbidden('Your account is inactive. Please contact support.');
     await pool.query('UPDATE users SET last_login_at = NOW() WHERE id = ?', [user.id]);
@@ -329,6 +333,11 @@ exports.otpVerify = asyncHandler(async (req, res) => {
   // existing user → login right here (no separate login call needed)
   if (user) {
     if (user.status !== 'active') throw ApiError.forbidden('Your account is inactive. Please contact support.');
+    // VM2: blacklisted vendor is not allowed to log in (suspended vendors may log in)
+    if (user.role_slug === 'provider_owner') {
+      const [[v]] = await pool.query('SELECT status FROM vendors WHERE user_id = ?', [user.id]);
+      if (v && v.status === 'blacklisted') throw ApiError.forbidden(VENDOR_RESTRICTION_MSG);
+    }
     await pool.query('UPDATE users SET last_login_at = NOW() WHERE id = ?', [user.id]);
     const data = await buildAuthResponse(user);
     await writeAudit({ actor: user, action: 'auth.otp_login', entity: 'users', entityId: user.id, req });
