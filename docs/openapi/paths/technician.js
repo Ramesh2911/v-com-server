@@ -25,7 +25,7 @@ const paths = {
     },
   },
   '/technician/jobs/{id}': {
-    get: { tags: ['Technician'], summary: 'Job detail', security: security(), parameters: [{ $ref: '#/components/parameters/idPath' }], responses: { 200: ok('#/components/schemas/Job') } },
+    get: { tags: ['Technician'], summary: 'Job detail (includes work: started_at/ended_at/active_seconds/break_seconds/on_break — null until OTP-verified work start)', security: security(), parameters: [{ $ref: '#/components/parameters/idPath' }], responses: { 200: ok('#/components/schemas/Job') } },
   },
   '/technician/jobs/{id}/status': {
     put: {
@@ -49,6 +49,18 @@ const paths = {
       security: security(),
       parameters: [{ $ref: '#/components/parameters/idPath' }],
       responses: { 200: ok(null, { id: 'JOB-2026-1', site_visited_at: '16 Dec 2026, 6:30 PM' }) },
+    },
+  },
+  '/technician/jobs/{id}/break': {
+    post: {
+      tags: ['Technician'], summary: 'Pause/resume work timer (action start|end). Break time is excluded from active work duration; requires work started (OTP verified), before job completion',
+      security: security(),
+      parameters: [{ $ref: '#/components/parameters/idPath' }],
+      requestBody: body({ type: 'object', required: ['action'], properties: { action: { type: 'string', enum: ['start', 'end'] } } }),
+      responses: {
+        200: ok(null, { id: 'JOB-2026-1', on_break: false, break_seconds: 125 }),
+        400: { $ref: '#/components/responses/ValidationError' },
+      },
     },
   },
   '/technician/estimates': {

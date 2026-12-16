@@ -660,6 +660,27 @@ router.get(
       }
     }
 
+    // work-time tracking: active = elapsed - breaks (paused while on break)
+    let work = null;
+    if (job.started_at) {
+      const toMs = (v) => (v ? new Date(String(v).replace(' ', 'T')).getTime() : null);
+      const startMs = toMs(job.started_at);
+      const endMs = job.completed_at ? toMs(job.completed_at) : Date.now();
+      const breakTotal = Number(job.break_seconds) || 0;
+      const onBreak = !!job.break_started_at && !job.completed_at;
+      let active = Math.floor((endMs - startMs) / 1000) - breakTotal;
+      if (onBreak) active -= Math.floor((Date.now() - toMs(job.break_started_at)) / 1000);
+      work = {
+        started_at: fmtDateTime(job.started_at),
+        ended_at: job.completed_at ? fmtDateTime(job.completed_at) : null,
+        active_seconds: Math.max(0, active),
+        break_seconds: breakTotal,
+        on_break: onBreak,
+        break_started_at: job.break_started_at ? fmtDateTime(job.break_started_at) : null,
+        server_time: new Date().toISOString().slice(0, 19).replace('T', ' '),
+      };
+    }
+
     const steps = [
       { title: 'Job Assigned', time: findTime(['accepted']) || fmtDateTime(job.created_at), is_done: true },
       { title: 'On The Way', time: findTime(['on_the_way']), is_done: rank >= 1 },
@@ -690,6 +711,7 @@ router.get(
       service_items: items,
       site_visited_at: job.site_visited_at ? fmtDateTime(job.site_visited_at) : null,
       site_estimate: siteEstimate,
+      work,
       timeline: steps,
     });
   })
@@ -740,6 +762,62 @@ router.post(
       res,
       { id: job.job_no, site_visited_at: fmtDateTime(fresh[0].site_visited_at) },
       'Site visit marked'
+    );
+  })
+);
+
+// work-time break: pause/resume the active work timer (break time excluded)
+router.post(
+  '/jobs/:id/break',
+  requireTechnician,
+  asyncHandler(async (req, res) => {
+    const t = req.technician;
+    const action = String(req.body.action || '').trim();
+    if (!['start', 'end'].includes(action)) {
+      throw ApiError.badRequest("action must be 'start' or 'end'");
+    }
+    const job = await getTechJob(t.id, req.params.id);
+    if (['completed', 'cancelled'].includes(job.stage)) {
+      throw ApiError.badRequest(`Job is ${job.stage}, break cannot be changed`);
+    }
+    if (!job.started_at) throw ApiError.badRequest('Work has not started yet');
+
+    if (action === 'start') {
+      if (job.break_started_at) throw ApiError.badRequest('Already on break');
+      await pool.query('UPDATE jobs SET break_started_at = NOW() WHERE id = ?', [job.id]);
+      await pool.query(
+        `INSERT INTO job_status_history (job_id, stage, note, changed_by) VALUES (?, ?, 'Break started', ?)`,
+        [job.id, job.stage || 'in_progress', req.user.id]
+      );
+      sendSuccess(res, { id: job.job_no, on_break: true }, 'Break started');
+      return;
+    }
+
+    if (!job.break_started_at) throw ApiError.badRequest('Not on break');
+    await pool.query(
+      `UPDATE jobs
+          SET break_seconds = break_seconds + TIMESTAMPDIFF(SECOND, break_started_at, NOW()),
+              break_started_at = NULL
+        WHERE id = ?`,
+      [job.id]
+    );
+    await pool.query(
+      `INSERT INTO job_status_history (job_id, stage, note, changed_by) VALUES (?, ?, 'Break ended', ?)`,
+      [job.id, job.stage || 'in_progress', req.user.id]
+    );
+    const [[fresh]] = await pool.query(
+      'SELECT break_seconds, break_started_at FROM jobs WHERE id = ?',
+      [job.id]
+    );
+    sendSuccess(
+      res,
+      {
+        id: job.job_no,
+        on_break: false,
+        break_seconds: Number(fresh.break_seconds) || 0,
+        break_started_at: fresh.break_started_at || null,
+      },
+      'Break ended'
     );
   })
 );
@@ -801,6 +879,9 @@ router.post(
 
     await pool.query(
       `UPDATE jobs SET stage = 'completed', sub_status = 'completed', completed_at = NOW(),
+              break_seconds = break_seconds + IF(break_started_at IS NULL, 0,
+                              TIMESTAMPDIFF(SECOND, break_started_at, NOW())),
+              break_started_at = NULL,
               completion_notes = ?, extra_parts_cost = ?, payment_collected = ?
         WHERE id = ?`,
       [notes, extra, collected, job.id]
