@@ -642,6 +642,24 @@ router.get(
     };
     const cur = job.sub_status || (job.stage === 'completed' ? 'completed' : 'assigned');
     const rank = SUB_RANK[cur] ?? 0;
+
+    let siteEstimate = null;
+    {
+      const [se] = await pool.query(
+        `SELECT ticket_no, status, total_amount FROM quotations
+          WHERE request_id = ? AND technician_id = ? AND source = 'site_visit'
+          ORDER BY id DESC LIMIT 1`,
+        [job.request_id, t.id]
+      );
+      if (se[0]) {
+        siteEstimate = {
+          ticket_no: se[0].ticket_no,
+          status: se[0].status,
+          total_amount: se[0].total_amount != null ? Number(se[0].total_amount) : null,
+        };
+      }
+    }
+
     const steps = [
       { title: 'Job Assigned', time: findTime(['accepted']) || fmtDateTime(job.created_at), is_done: true },
       { title: 'On The Way', time: findTime(['on_the_way']), is_done: rank >= 1 },
@@ -669,6 +687,8 @@ router.get(
       customer_otp: job.customer_otp || null,
       notes: job.request_description || null,
       service_items: items,
+      site_visited_at: job.site_visited_at ? fmtDateTime(job.site_visited_at) : null,
+      site_estimate: siteEstimate,
       timeline: steps,
     });
   })
@@ -692,6 +712,34 @@ router.put(
       [job.id, status, `Status → ${status.replace('_', ' ')}`, req.user.id]
     );
     sendSuccess(res, { id: job.job_no, status }, `Job status updated to ${status.replace('_', ' ')}`);
+  })
+);
+
+// technician marks the site visit done (prerequisite for a site estimate)
+router.post(
+  '/jobs/:id/site-visit',
+  requireTechnician,
+  asyncHandler(async (req, res) => {
+    const t = req.technician;
+    const job = await getTechJob(t.id, req.params.id);
+    if (['completed', 'cancelled'].includes(job.stage)) {
+      throw ApiError.badRequest(`Job is ${job.stage}, site visit cannot be marked`);
+    }
+    if (job.site_visited_at) {
+      sendSuccess(res, { id: job.job_no, site_visited_at: fmtDateTime(job.site_visited_at) }, 'Site visit already marked');
+      return;
+    }
+    await pool.query('UPDATE jobs SET site_visited_at = NOW() WHERE id = ?', [job.id]);
+    await pool.query(
+      `INSERT INTO job_status_history (job_id, stage, note, changed_by) VALUES (?, ?, ?, ?)`,
+      [job.id, job.stage || 'accepted', 'Site visit marked', req.user.id]
+    );
+    const [fresh] = await pool.query('SELECT site_visited_at FROM jobs WHERE id = ?', [job.id]);
+    sendSuccess(
+      res,
+      { id: job.job_no, site_visited_at: fmtDateTime(fresh[0].site_visited_at) },
+      'Site visit marked'
+    );
   })
 );
 

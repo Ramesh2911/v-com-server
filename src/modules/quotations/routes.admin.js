@@ -12,14 +12,18 @@ const { writeAudit } = require('../../utils/audit');
 
 router.use(authMiddleware, requirePermission('quotations.view'));
 
+const round2 = (n) => Math.round(n * 100) / 100;
+
 const Q_SELECT = `
   SELECT q.*, r.ticket_no AS request_ticket, r.title AS request_title, r.status AS request_status,
          r.customer_id, r.assigned_vendor_id,
          v.business_name AS vendor_name,
+         t.name AS technician_name,
          u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone
     FROM quotations q
     JOIN requests r ON r.id = q.request_id
     JOIN vendors v ON v.id = q.vendor_id
+    LEFT JOIN technicians t ON t.id = q.technician_id
     JOIN users u ON u.id = r.customer_id`;
 
 router.get(
@@ -39,6 +43,14 @@ router.get(
     if (req.query.request_id) {
       where += ' AND q.request_id = ?';
       params.push(req.query.request_id);
+    }
+    if (req.query.source) {
+      where += ' AND q.source = ?';
+      params.push(req.query.source);
+    }
+    if (req.query.technician_id) {
+      where += ' AND q.technician_id = ?';
+      params.push(req.query.technician_id);
     }
     if (req.query.search) {
       const s = `%${req.query.search}%`;
@@ -72,6 +84,95 @@ router.get(
   })
 );
 
+// admin applies markup % to a site-visit estimate and sends it to the customer
+router.post(
+  '/:id/markup',
+  requirePermission('quotations.manage'),
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query(`${Q_SELECT} WHERE q.id = ? OR q.ticket_no = ?`, [req.params.id, req.params.id]);
+    if (!rows.length) throw ApiError.notFound('Quotation not found');
+    const q = rows[0];
+    if (q.source !== 'site_visit') throw ApiError.badRequest('Markup applies only to site-visit estimates');
+    if (!['pending_admin', 'pending_customer'].includes(q.status)) {
+      throw ApiError.badRequest('Estimate is not awaiting markup review');
+    }
+    const markupPercent = parseFloat(req.body.markup_percent);
+    if (!Number.isFinite(markupPercent) || markupPercent < 0 || markupPercent > 1000) {
+      throw ApiError.badRequest('markup_percent must be between 0 and 1000');
+    }
+
+    const subtotal = Number(q.subtotal) || 0;
+    const markupAmount = round2((subtotal * markupPercent) / 100);
+    const taxAmount = round2(((subtotal + markupAmount) * (Number(q.tax_rate) || 0)) / 100);
+    const discount = Number(q.discount) || 0;
+    const total = round2(subtotal + markupAmount + taxAmount - discount);
+    const wasPendingAdmin = q.status === 'pending_admin';
+
+    await pool.query(
+      `UPDATE quotations
+          SET markup_percent = ?, markup_amount = ?, tax_amount = ?, total_amount = ?,
+              admin_id = ?, reviewed_by = ?, reviewed_at = NOW(), status = 'pending_customer'
+        WHERE id = ?`,
+      [markupPercent, markupAmount, taxAmount, total, req.user.id, req.user.id, q.id]
+    );
+
+    if (wasPendingAdmin) {
+      // sending to the customer supersedes any other site-estimate still awaiting action
+      await pool.query(
+        `UPDATE quotations SET status = 'rejected'
+          WHERE request_id = ? AND id != ? AND source = 'site_visit'
+            AND status IN ('pending_admin','pending_customer')`,
+        [q.request_id, q.id]
+      );
+    }
+
+    await pool.query(
+      `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, 'quoted', ?, ?)`,
+      [
+        q.request_id,
+        wasPendingAdmin
+          ? `Estimate ${q.ticket_no} marked up ${markupPercent}% — Rs.${total} sent to customer`
+          : `Estimate ${q.ticket_no} markup revised to ${markupPercent}% — Rs.${total}`,
+        req.user.id,
+      ]
+    );
+
+    await notify({
+      userId: q.customer_id, event: 'quotation_submitted', type: 'quotation',
+      title: `Estimate ${q.ticket_no} — Rs.${total} for your approval`,
+      data: { ticket_no: q.ticket_no, request_ticket: q.request_ticket, status: 'pending_customer', total_amount: String(total) },
+    });
+    const [[vendor]] = await pool.query('SELECT user_id FROM vendors WHERE id = ?', [q.vendor_id]);
+    if (vendor) {
+      await notify({
+        userId: vendor.user_id, type: 'quotation',
+        title: `Estimate ${q.ticket_no} sent to customer — Rs.${total}`,
+        data: { ticket_no: q.ticket_no, status: 'pending_customer', total_amount: String(total) },
+      });
+    }
+    if (q.technician_id) {
+      const [[tech]] = await pool.query('SELECT user_id FROM technicians WHERE id = ?', [q.technician_id]);
+      if (tech && tech.user_id) {
+        await notify({
+          userId: tech.user_id, type: 'quotation',
+          title: `Your estimate ${q.ticket_no} sent to customer — Rs.${total}`,
+          data: { ticket_no: q.ticket_no, status: 'pending_customer', total_amount: String(total) },
+        });
+      }
+    }
+
+    await writeAudit({
+      actor: req.user, action: 'estimate.markup', entity: 'quotations', entityId: q.id,
+      details: { ticket_no: q.ticket_no, markup_percent: markupPercent, total_amount: total }, req,
+    });
+    sendSuccess(res, {
+      id: q.id, ticket_no: q.ticket_no, status: 'pending_customer',
+      markup_percent: markupPercent, markup_amount: markupAmount,
+      subtotal, tax_amount: taxAmount, discount, total_amount: total,
+    }, 'Markup applied, estimate sent to customer');
+  })
+);
+
 // admin overrides decision (e.g. approve on behalf of customer)
 router.post(
   '/:id/review',
@@ -88,7 +189,7 @@ router.post(
     );
     if (decision === 'accepted') {
       // reject competing quotations for same request
-      await pool.query(`UPDATE quotations SET status = 'rejected' WHERE request_id = ? AND id != ? AND status IN ('pending','clarification_requested')`, [q.request_id, q.id]);
+      await pool.query(`UPDATE quotations SET status = 'rejected' WHERE request_id = ? AND id != ? AND status IN ('pending','pending_admin','pending_customer','clarification_requested')`, [q.request_id, q.id]);
       await pool.query('UPDATE requests SET status = ?, estimated_amount = ? WHERE id = ?', ['approved', q.total_amount, q.request_id]);
       await pool.query(
         `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, 'approved', ?, ?)`,

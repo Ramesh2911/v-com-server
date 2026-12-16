@@ -1,4 +1,4 @@
-const { ok, okPaginated, noContent, body, security } = require('../components');
+const { ok, okPaginated, created, noContent, body, security } = require('../components');
 
 const paths = {
   '/technician/profile': {
@@ -41,6 +41,44 @@ const paths = {
       parameters: [{ $ref: '#/components/parameters/idPath' }],
       requestBody: body({ type: 'object', required: ['otp'], properties: { otp: { type: 'string' } } }),
       responses: { 200: ok(null, { verified: true }), 400: { $ref: '#/components/responses/ValidationError' } },
+    },
+  },
+  '/technician/jobs/{id}/site-visit': {
+    post: {
+      tags: ['Technician'], summary: 'Mark site visit done (idempotent; prerequisite for a site estimate). Adds site_visited_at to job detail',
+      security: security(),
+      parameters: [{ $ref: '#/components/parameters/idPath' }],
+      responses: { 200: ok(null, { id: 'JOB-2026-1', site_visited_at: '16 Dec 2026, 6:30 PM' }) },
+    },
+  },
+  '/technician/estimates': {
+    get: {
+      tags: ['Technician'], summary: 'My site-visit estimates', security: security(),
+      parameters: [{ name: 'status', in: 'query', schema: { type: 'string' } }],
+      responses: { 200: ok(null, [{ $ref: '#/components/schemas/Quotation' }]) },
+    },
+    post: {
+      tags: ['Technician'], summary: 'Submit a site-visit estimate (status pending_admin; requires a marked site visit on the assigned request)',
+      security: security(),
+      requestBody: body({
+        type: 'object', required: ['request_id', 'items'],
+        properties: {
+          request_id: { type: 'integer' },
+          items: { type: 'array', items: { type: 'object', required: ['item_name'], properties: { item_name: { type: 'string' }, description: { type: 'string' }, quantity: { type: 'number' }, unit: { type: 'string' }, rate: { type: 'number' } } } },
+          tax_rate: { type: 'number' }, discount: { type: 'number' }, notes: { type: 'string' }, valid_until: { type: 'string', format: 'date' },
+        },
+      }),
+      responses: { 201: created('#/components/schemas/Quotation'), 400: { $ref: '#/components/responses/ValidationError' } },
+    },
+  },
+  '/technician/estimates/{id}': {
+    get: { tags: ['Technician'], summary: 'Estimate detail', security: security(), parameters: [{ $ref: '#/components/parameters/idPath' }], responses: { 200: ok('#/components/schemas/Quotation') } },
+  },
+  '/technician/estimates/{id}/withdraw': {
+    post: {
+      tags: ['Technician'], summary: 'Withdraw own estimate while still pending_admin', security: security(),
+      parameters: [{ $ref: '#/components/parameters/idPath' }],
+      responses: { 200: ok(null, { withdrawn: true }) },
     },
   },
   '/technician/jobs/{id}/complete': {

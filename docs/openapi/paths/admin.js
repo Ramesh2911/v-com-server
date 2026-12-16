@@ -142,7 +142,12 @@ const paths = {
   '/admin/quotations': {
     get: admin({
       summary: 'List quotations',
-      parameters: [{ name: 'status', in: 'query', schema: { type: 'string' } }, { $ref: '#/components/parameters/page' }],
+      parameters: [
+        { name: 'status', in: 'query', schema: { type: 'string' } },
+        { name: 'source', in: 'query', schema: { type: 'string', enum: ['vendor_direct', 'site_visit'] } },
+        { name: 'technician_id', in: 'query', schema: { type: 'integer' } },
+        { $ref: '#/components/parameters/page' },
+      ],
       responses: { 200: okPaginated('#/components/schemas/Quotation') },
     }),
     post: admin({
@@ -160,6 +165,14 @@ const paths = {
       parameters: [{ $ref: '#/components/parameters/idPath' }],
       requestBody: body({ type: 'object', required: ['decision'], properties: { decision: { type: 'string', enum: ["approved", "rejected", "needs_clarification"] }, notes: { type: 'string' } } }),
       responses: { 200: ok('#/components/schemas/Quotation') },
+    }),
+  },
+  '/admin/quotations/{id}/markup': {
+    post: admin({
+      summary: 'Apply markup % to a site-visit estimate and send it to the customer (pending_customer). Markup applies before GST: total = subtotal + markup + ((subtotal + markup) x tax%) - discount',
+      parameters: [{ $ref: '#/components/parameters/idPath' }],
+      requestBody: body({ type: 'object', required: ['markup_percent'], properties: { markup_percent: { type: 'number', minimum: 0, maximum: 1000 } } }),
+      responses: { 200: ok('#/components/schemas/Quotation'), 400: { $ref: '#/components/responses/ValidationError' } },
     }),
   },
 

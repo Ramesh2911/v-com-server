@@ -44,6 +44,7 @@ router.use('/vendor', require('../modules/jobs/routes.vendor'));
 
   // Field Technician app
   router.use('/technician', require('../modules/technicians/routes'));
+  router.use('/technician/estimates', require('../modules/quotations/routes.technician'));
 
 // Web admin
 router.use('/admin/dashboard', require('../modules/dashboard/routes'));
