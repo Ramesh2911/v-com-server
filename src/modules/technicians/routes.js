@@ -670,6 +670,7 @@ router.get(
 
     sendSuccess(res, {
       id: job.job_no,
+      request_id: job.request_id,
       service: job.service_title,
       category: job.category_name || job.module_name,
       status: cur,
