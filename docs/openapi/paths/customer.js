@@ -68,9 +68,10 @@ const paths = {
   },
   '/customer/quotations/{id}/decision': {
     post: {
-      tags: ['Customer'], summary: 'Accept / reject quotation', security: security(),
+      tags: ['Customer'], summary: 'Accept / reject / request clarification on a quotation. Works while status is pending, pending_customer or clarification_requested. On accept: request → approved, job linked to estimate. On reject of a site_visit estimate: request → cancelled (vendor_direct: back to assigned)',
+      security: security(),
       parameters: [{ $ref: '#/components/parameters/idPath' }],
-      requestBody: body({ type: 'object', required: ['decision'], properties: { decision: { type: 'string', enum: ["accepted", "rejected"] }, notes: { type: 'string' } } }),
+      requestBody: body({ type: 'object', required: ['decision'], properties: { decision: { type: 'string', enum: ["accepted", "rejected", "clarification_requested"] }, note: { type: 'string' } } }),
       responses: { 200: ok('#/components/schemas/Quotation'), 409: { $ref: '#/components/responses/Conflict' } },
     },
   },

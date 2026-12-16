@@ -9,10 +9,12 @@ router.use(authMiddleware);
 
 const Q_SELECT = `
   SELECT q.*, r.ticket_no AS request_ticket, r.title AS request_title, r.status AS request_status,
-         v.business_name AS vendor_name
+         v.business_name AS vendor_name,
+         t.name AS technician_name
     FROM quotations q
     JOIN requests r ON r.id = q.request_id
-    JOIN vendors v ON v.id = q.vendor_id`;
+    JOIN vendors v ON v.id = q.vendor_id
+    LEFT JOIN technicians t ON t.id = q.technician_id`;
 
 async function withItems(rows) {
   if (!rows.length) return rows;
@@ -58,7 +60,7 @@ router.post(
     );
     if (!rows.length) throw ApiError.notFound('Quotation not found');
     const q = rows[0];
-    if (!['pending', 'clarification_requested'].includes(q.status)) {
+    if (!['pending', 'pending_customer', 'clarification_requested'].includes(q.status)) {
       throw ApiError.badRequest('Quotation already reviewed');
     }
     await pool.query(
@@ -71,15 +73,37 @@ router.post(
         `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, 'approved', ?, ?)`,
         [q.request_id, `Quotation ${q.ticket_no} accepted by customer`, req.user.id]
       );
-    } else if (decision === 'rejected') {
+      // link the open job to the accepted estimate so scheduling carries the final amount
       await pool.query(
-        `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, ?, ?, ?)`,
-        [q.request_id, 'assigned', `Quotation ${q.ticket_no} rejected by customer`, req.user.id]
+        `UPDATE jobs SET quotation_id = ?, amount = ?
+          WHERE request_id = ? AND stage NOT IN ('completed','cancelled') AND (quotation_id IS NULL OR quotation_id = ?)`,
+        [q.id, q.total_amount, q.request_id, q.id]
       );
+      // a newer accepted estimate supersedes any competing estimate still awaiting action
+      await pool.query(
+        `UPDATE quotations SET status = 'rejected'
+          WHERE request_id = ? AND id != ? AND status IN ('pending','pending_admin','pending_customer','clarification_requested')`,
+        [q.request_id, q.id]
+      );
+    } else if (decision === 'rejected') {
+      const isSiteVisit = q.source === 'site_visit';
+      if (isSiteVisit) {
+        // site-visit estimate rejected → the whole request is cancelled (client flow)
+        await pool.query('UPDATE requests SET status = ?, closed_at = NOW() WHERE id = ?', ['cancelled', q.request_id]);
+        await pool.query(
+          `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, 'cancelled', ?, ?)`,
+          [q.request_id, `Estimate ${q.ticket_no} rejected by customer — request cancelled`, req.user.id]
+        );
+      } else {
+        await pool.query(
+          `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, 'assigned', ?, ?)`,
+          [q.request_id, `Quotation ${q.ticket_no} rejected by customer`, req.user.id]
+        );
+      }
     }
+    const { notify } = require('../../utils/notify');
     const [[vendor]] = await pool.query('SELECT user_id FROM vendors WHERE id = ?', [q.vendor_id]);
     if (vendor) {
-      const { notify } = require('../../utils/notify');
       await notify({
         userId: vendor.user_id,
         event: 'quotation_decision',
@@ -87,6 +111,17 @@ router.post(
         title: `Quotation ${q.ticket_no} — ${decision.replace('_', ' ')}`,
         data: { ticket_no: q.ticket_no, request_ticket: q.request_ticket, status: decision },
       });
+    }
+    if (q.technician_id) {
+      const [[tech]] = await pool.query('SELECT user_id FROM technicians WHERE id = ?', [q.technician_id]);
+      if (tech && tech.user_id) {
+        await notify({
+          userId: tech.user_id,
+          type: 'quotation',
+          title: `Estimate ${q.ticket_no} — ${decision.replace('_', ' ')}`,
+          data: { ticket_no: q.ticket_no, request_ticket: q.request_ticket, status: decision },
+        });
+      }
     }
     sendSuccess(res, null, `Quotation ${decision.replace('_', ' ')}`);
   })
