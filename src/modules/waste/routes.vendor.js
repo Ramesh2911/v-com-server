@@ -2,6 +2,8 @@ const router = require('express').Router();
 const pool = require('../../config/db');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiError = require('../../utils/ApiError');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
+const { assertNotSuspended } = require('../../middlewares/vendorSuspension');
 const { sendSuccess, sendPaginated } = require('../../utils/response');
 const { authMiddleware } = require('../../middlewares/auth');
 const { getPagination } = require('../../utils/pagination');
@@ -14,6 +16,7 @@ router.use(authMiddleware);
 
 const requireVendor = (req, res, next) => {
   if (!req.user.vendor) return next(ApiError.forbidden('No provider account found for this user'));
+  if (req.user.vendor.status === 'blacklisted') return next(ApiError.forbidden(VENDOR_RESTRICTION_MSG));
   next();
 };
 
@@ -77,7 +80,7 @@ router.get('/requests/:id', asyncHandler(async (req, res) => {
 
 /* ============ Submit / update estimation ============ */
 
-router.post('/requests/:id/estimate', asyncHandler(async (req, res) => {
+router.post('/requests/:id/estimate', assertNotSuspended, asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const vendorId = req.user.vendor.id;
   const [rows] = await pool.query(

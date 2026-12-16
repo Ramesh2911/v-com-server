@@ -170,6 +170,7 @@ const components = {
         status: { type: 'string', enum: ['pending_review', 'assigned', 'in_progress', 'completed', 'cancelled', 'rejected'] },
         priority: { type: 'string', nullable: true },
         notes: { type: 'string', nullable: true },
+        special_instructions: { type: 'string', nullable: true, maxLength: 500, description: 'Booking remarks shown to provider' },
         scheduled_time: { type: 'string', nullable: true },
         address: { $ref: '#/components/schemas/Address' },
         attachments: { type: 'array', items: { type: 'string' } },

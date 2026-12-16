@@ -2,6 +2,7 @@ const router = require('express').Router();
 const pool = require('../../config/db');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiError = require('../../utils/ApiError');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
 const { sendSuccess, sendPaginated } = require('../../utils/response');
 const { authMiddleware } = require('../../middlewares/auth');
 const { getPagination } = require('../../utils/pagination');
@@ -12,6 +13,7 @@ router.use(authMiddleware);
 
 const requireVendor = (req, res, next) => {
   if (!req.user.vendor) return next(ApiError.forbidden('You are not an approved vendor account'));
+  if (req.user.vendor.status === 'blacklisted') return next(ApiError.forbidden(VENDOR_RESTRICTION_MSG));
   next();
 };
 
@@ -78,7 +80,7 @@ router.post(
     const phone = trimOrNull(body.phone);
     if (phone && !/^[6-9]\d{9}$|^\+?\d{8,15}$/.test(phone)) throw ApiError.badRequest('Invalid phone number');
 
-    // spec mode: multipart files OR aadhaar_number/service_ids present → strict app contract
+    // spec mode: multipart files OR aadhaar_number/service_ids present â†’ strict app contract
     const specMode = files.length > 0 || body.aadhaar_number !== undefined || body.service_ids !== undefined;
     let email = null;
     let aadhaar = null;

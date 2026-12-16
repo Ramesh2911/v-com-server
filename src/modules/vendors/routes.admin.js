@@ -10,6 +10,8 @@ const { getPagination } = require('../../utils/pagination');
 const { generalUpload, toPublicUrl } = require('../../middlewares/upload');
 const { writeAudit } = require('../../utils/audit');
 const { notify } = require('../../utils/notify');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
+const { recordVendorDefault } = require('../../utils/vendorDefaults');
 
 router.use(authMiddleware, requirePermission('vendors.view'));
 
@@ -18,6 +20,7 @@ const vendorListSql = `
          v.coverage_areas, v.gst_number, v.logo, v.photo,
          v.aadhar_front, v.aadhar_back, v.pan_front, v.pan_back,
          v.status, v.rating, v.total_jobs, v.created_at, v.approved_at, v.rejection_reason,
+         v.consecutive_defaults, v.suspended_until, v.suspension_count,
          u.id AS user_id, u.name, u.email, u.phone, u.status AS user_status,
          (SELECT GROUP_CONCAT(c.name ORDER BY c.name SEPARATOR ', ')
             FROM vendor_service_categories vsc JOIN service_categories c ON c.id = vsc.category_id
@@ -173,6 +176,70 @@ router.post(
     await notify({ userId: rows[0].user_id, event: 'vendor_status', type: 'vendor', title: 'Vendor application rejected', body: reason || 'Your application was not approved.', data: { status: 'rejected' } });
     await writeAudit({ actor: req.user, action: 'vendor.reject', entity: 'vendors', entityId: req.params.id, details: { reason }, req });
     sendSuccess(res, null, 'Vendor rejected');
+  })
+);
+
+// VM2 — blacklist: login + service access disabled, exact restriction message to vendor
+router.post(
+  '/:id/blacklist',
+  requirePermission('vendors.manage'),
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query('SELECT * FROM vendors WHERE id = ?', [req.params.id]);
+    if (!rows.length) throw ApiError.notFound('Vendor not found');
+    if (rows[0].status === 'blacklisted') throw ApiError.badRequest('Vendor is already blacklisted');
+    await pool.query(`UPDATE vendors SET status = 'blacklisted' WHERE id = ?`, [req.params.id]);
+    await notify({
+      userId: rows[0].user_id,
+      event: null,
+      type: 'vendor',
+      title: 'VENDOR ACCOUNT UNDER RESTRICTION',
+      body: VENDOR_RESTRICTION_MSG,
+      data: { vendor_id: Number(req.params.id), status: 'blacklisted' },
+    });
+    await writeAudit({ actor: req.user, action: 'vendor.blacklist', entity: 'vendors', entityId: req.params.id, req });
+    sendSuccess(res, null, 'Vendor blacklisted');
+  })
+);
+
+// VM2 — unblacklist: restore access
+router.post(
+  '/:id/unblacklist',
+  requirePermission('vendors.manage'),
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query('SELECT * FROM vendors WHERE id = ?', [req.params.id]);
+    if (!rows.length) throw ApiError.notFound('Vendor not found');
+    if (rows[0].status !== 'blacklisted') throw ApiError.badRequest('Vendor is not blacklisted');
+    await pool.query(`UPDATE vendors SET status = 'approved' WHERE id = ?`, [req.params.id]);
+    await notify({
+      userId: rows[0].user_id,
+      event: null,
+      type: 'vendor',
+      title: 'Vendor account reinstated',
+      body: 'Your V-COM vendor account restriction has been lifted. You can log in and receive service requests again.',
+      data: { vendor_id: Number(req.params.id), status: 'approved' },
+    });
+    await writeAudit({ actor: req.user, action: 'vendor.unblacklist', entity: 'vendors', entityId: req.params.id, req });
+    sendSuccess(res, null, 'Vendor unblacklisted');
+  })
+);
+
+// admin manual default mark (auto-suspends at 3 consecutive)
+router.post(
+  '/:id/default',
+  requirePermission('vendors.manage'),
+  asyncHandler(async (req, res) => {
+    const [rows] = await pool.query('SELECT * FROM vendors WHERE id = ?', [req.params.id]);
+    if (!rows.length) throw ApiError.notFound('Vendor not found');
+    const result = await recordVendorDefault(rows[0].id, { source: 'admin_manual' });
+    await writeAudit({
+      actor: req.user, action: 'vendor.default', entity: 'vendors', entityId: req.params.id,
+      details: { consecutive_defaults: result.defaults, suspended: result.suspended }, req,
+    });
+    sendSuccess(
+      res,
+      { consecutive_defaults: result.defaults, suspended: result.suspended },
+      result.suspended ? 'Default recorded — vendor suspended for 3 months' : 'Default recorded'
+    );
   })
 );
 

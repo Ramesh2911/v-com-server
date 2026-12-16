@@ -2,6 +2,8 @@ const router = require('express').Router();
 const pool = require('../../config/db');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiError = require('../../utils/ApiError');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
+const { assertNotSuspended } = require('../../middlewares/vendorSuspension');
 const { sendSuccess } = require('../../utils/response');
 const { authMiddleware } = require('../../middlewares/auth');
 const { generateTicketNo } = require('../../utils/ticketNo');
@@ -11,6 +13,7 @@ router.use(authMiddleware);
 
 const requireVendor = (req, res, next) => {
   if (!req.user.vendor) return next(ApiError.forbidden('Vendor account required'));
+  if (req.user.vendor.status === 'blacklisted') return next(ApiError.forbidden(VENDOR_RESTRICTION_MSG));
   next();
 };
 
@@ -66,6 +69,7 @@ router.get(
 router.post(
   '/quotations',
   requireVendor,
+  assertNotSuspended,
   asyncHandler(async (req, res) => {
     const { request_id, notes, valid_until } = req.body;
     const { parsed, subtotal, taxRate, taxAmount, discount, total } = calcAmounts(req.body);

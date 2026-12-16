@@ -2,6 +2,7 @@ const router = require('express').Router();
 const pool = require('../../config/db');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiError = require('../../utils/ApiError');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
 const { sendSuccess } = require('../../utils/response');
 const { authMiddleware } = require('../../middlewares/auth');
 const { kycUpload, uploadKycFiles, toPublicUrl } = require('../../middlewares/upload');
@@ -13,10 +14,11 @@ const KYC_DOC_FIELDS = ['photo', 'aadhar_front', 'aadhar_back', 'pan_front', 'pa
 
 const requireVendor = (req, res, next) => {
   if (!req.user.vendor) return next(ApiError.forbidden('No provider account found for this user'));
+  if (req.user.vendor.status === 'blacklisted') return next(ApiError.forbidden(VENDOR_RESTRICTION_MSG));
   next();
 };
 
-// "Bangalore, Mysore" | '["a","b"]' | ["a","b"] → ["a","b"]
+// "Bangalore, Mysore" | '["a","b"]' | ["a","b"] â†’ ["a","b"]
 const parseCoverage = (value) => {
   if (Array.isArray(value)) return value.map((s) => String(s).trim()).filter(Boolean);
   if (value === null || value === undefined || value === '') return [];
@@ -28,7 +30,7 @@ const parseCoverage = (value) => {
 };
 
 const inr = (n, dec = 0) =>
-  `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: dec, maximumFractionDigits: dec })}`;
+  `â‚¹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: dec, maximumFractionDigits: dec })}`;
 
 const fmtClock = (d) => {
   const date = new Date(d);
@@ -131,7 +133,7 @@ router.get(
   })
 );
 
-// POST /vendor/services — add (or re-add) master-catalog categories to this vendor
+// POST /vendor/services â€” add (or re-add) master-catalog categories to this vendor
 router.post(
   '/services',
   requireVendor,
@@ -201,7 +203,7 @@ router.put(
     const row = rows[0];
     const body = req.body || {};
 
-    // coverage_areas: array or comma/JSON string → store CSV
+    // coverage_areas: array or comma/JSON string â†’ store CSV
     let coverage = null;
     if (body.coverage_areas !== undefined && body.coverage_areas !== null && body.coverage_areas !== '') {
       coverage = Array.isArray(body.coverage_areas)
@@ -215,7 +217,7 @@ router.put(
         : null;
     if (pincode && !/^\d{6}$/.test(pincode)) throw ApiError.badRequest('pincode must be a 6-digit number');
 
-    // register field is gst_no, PUT historically used gst_number — accept both
+    // register field is gst_no, PUT historically used gst_number â€” accept both
     const gstRaw = body.gst_number !== undefined ? body.gst_number : body.gst_no;
     const gst = gstRaw === null || gstRaw === undefined || gstRaw === '' ? null : String(gstRaw).trim();
 
@@ -269,7 +271,7 @@ router.put(
     sendSuccess(
       res,
       await getVendorProfile(req.user.id),
-      resubmit ? 'Profile updated — documents pending review' : 'Profile updated'
+      resubmit ? 'Profile updated â€” documents pending review' : 'Profile updated'
     );
   })
 );
@@ -298,7 +300,7 @@ router.get(
   })
 );
 
-// GET /vendor/dashboard — unified home screen (spec section 3)
+// GET /vendor/dashboard â€” unified home screen (spec section 3)
 router.get(
   '/dashboard',
   requireVendor,
@@ -352,7 +354,7 @@ router.get(
       [vendorId]
     );
 
-    // revenue chart: current IST week Mon..Sun (dateStrings:true → DATE columns arrive as 'YYYY-MM-DD')
+    // revenue chart: current IST week Mon..Sun (dateStrings:true â†’ DATE columns arrive as 'YYYY-MM-DD')
     const todayKey = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
     const mondayDate = new Date(`${todayKey}T00:00:00Z`);
     mondayDate.setUTCDate(mondayDate.getUTCDate() - ((mondayDate.getUTCDay() + 6) % 7));
@@ -411,7 +413,7 @@ router.get(
           today_earnings: {
             amount: inr(today.earnings, 2),
             jobs_done: Number(today.jobs_done),
-            display_text: `• ${today.jobs_done} Jobs Done`,
+            display_text: `â€¢ ${today.jobs_done} Jobs Done`,
           },
           total_earnings: {
             amount: inr(weeks.total),
@@ -431,7 +433,7 @@ router.get(
           },
           vendor_rating: {
             rating,
-            display_text: `${rating} ★`,
+            display_text: `${rating} â˜…`,
             reviews_count: Number(total_ratings),
             subtitle: `Based on ${total_ratings} reviews`,
           },

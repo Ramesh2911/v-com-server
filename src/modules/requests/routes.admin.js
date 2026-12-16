@@ -10,6 +10,8 @@ const { requestUpload, classifyFileType, toPublicUrl } = require('../../middlewa
 const { generateTicketNo } = require('../../utils/ticketNo');
 const { notify } = require('../../utils/notify');
 const { writeAudit } = require('../../utils/audit');
+const { isVendorSuspended } = require('../../utils/vendorMessages');
+const { recordVendorDefault, resetVendorDefaults } = require('../../utils/vendorDefaults');
 
 router.use(authMiddleware, requirePermission('requests.view'));
 
@@ -169,9 +171,11 @@ router.post(
     if (!canAccessModule(req.user, (await getModuleCode(request.module_id)))) {
       throw ApiError.forbidden('No access to this module');
     }
-    const [[vendor]] = await pool.query(`SELECT v.*, u.id AS uid FROM vendors v JOIN users u ON u.id = v.user_id WHERE v.id = ?`, [vendor_id]);
+    const [[vendor]] = await pool.query(`SELECT v.*, u.id AS uid, u.phone AS uphone FROM vendors v JOIN users u ON u.id = v.user_id WHERE v.id = ?`, [vendor_id]);
     if (!vendor) throw ApiError.badRequest('Vendor not found');
     if (vendor.status !== 'approved') throw ApiError.badRequest('Vendor is not approved');
+    if (isVendorSuspended(vendor)) throw ApiError.badRequest('Vendor is suspended and cannot receive new assignments');
+    const vendorContact = vendor.uphone || null;
 
     // category match soft-check
     const [[catMatch]] = await pool.query(
@@ -195,14 +199,17 @@ router.post(
       type: 'request',
       title: `New assignment ${request.ticket_no}`,
       body: `Request "${request.title}" has been assigned to you.`,
-      data: { ticket_no: request.ticket_no, request_id: request.id },
+      data: { ticket_no: request.ticket_no, request_id: request.id, vendor_contact: vendorContact },
     });
     await notify({
       userId: request.customer_id,
-      event: 'request_status_updated',
+      event: null, // explicit body — template would drop the vendor contact line
       type: 'request',
       title: `Request ${request.ticket_no} assigned`,
-      data: { ticket_no: request.ticket_no, status: 'assigned' },
+      body: vendorContact
+        ? `Assigned to ${vendor.business_name}. Vendor contact: ${vendorContact}`
+        : `Assigned to ${vendor.business_name}.`,
+      data: { ticket_no: request.ticket_no, status: 'assigned', vendor_contact: vendorContact },
     });
     await writeAudit({ actor: req.user, action: 'request.assign', entity: 'requests', entityId: req.params.id, details: { vendor_id }, req });
     sendSuccess(res, null, 'Vendor assigned');
@@ -226,6 +233,11 @@ router.patch(
     if (!rows.length) throw ApiError.notFound('Request not found');
     const closedAt = ['completed', 'closed', 'cancelled'].includes(status) ? new Date() : null;
     await pool.query('UPDATE requests SET status = ?, closed_at = COALESCE(?, closed_at) WHERE id = ?', [status, closedAt, req.params.id]);
+    // vendor default tracking: cancelled-while-assigned counts a default; completion clears it
+    if (rows[0].assigned_vendor_id) {
+      if (status === 'cancelled') await recordVendorDefault(rows[0].assigned_vendor_id, { request_id: rows[0].id, ticket_no: rows[0].ticket_no });
+      else if (['completed', 'closed'].includes(status)) await resetVendorDefaults(rows[0].assigned_vendor_id);
+    }
     await pool.query(
       `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, ?, ?, ?)`,
       [req.params.id, status, note || null, req.user.id]
@@ -262,6 +274,7 @@ router.post(
     const [rows] = await pool.query('SELECT * FROM requests WHERE id = ?', [req.params.id]);
     if (!rows.length) throw ApiError.notFound('Request not found');
     await pool.query(`UPDATE requests SET status = 'closed', closed_at = NOW() WHERE id = ?`, [req.params.id]);
+    if (rows[0].assigned_vendor_id) await resetVendorDefaults(rows[0].assigned_vendor_id);
     await pool.query(
       `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, 'closed', ?, ?)`,
       [req.params.id, note || 'Closed by admin', req.user.id]

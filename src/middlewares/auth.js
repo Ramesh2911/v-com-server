@@ -64,7 +64,8 @@ const authMiddleware = asyncHandler(async (req, res, next) => {
   if (user.status !== 'active') throw ApiError.forbidden('Account is inactive or blocked');
 
   const [vendorRows] = await pool.query(
-    `SELECT id, business_name, status FROM vendors WHERE user_id = ?`,
+    `SELECT id, business_name, status, suspended_until, consecutive_defaults, suspension_count
+       FROM vendors WHERE user_id = ?`,
     [user.id]
   );
 
@@ -86,7 +87,8 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
     );
     if (rows[0] && rows[0].status === 'active') {
       const [vendorRows] = await pool.query(
-        `SELECT id, business_name, status FROM vendors WHERE user_id = ?`,
+        `SELECT id, business_name, status, suspended_until, consecutive_defaults, suspension_count
+           FROM vendors WHERE user_id = ?`,
         [rows[0].id]
       );
       rows[0].vendor = vendorRows[0] || null;

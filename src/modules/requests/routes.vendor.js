@@ -2,6 +2,9 @@ const router = require('express').Router();
 const pool = require('../../config/db');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiError = require('../../utils/ApiError');
+const { VENDOR_RESTRICTION_MSG } = require('../../utils/vendorMessages');
+const { assertNotSuspended } = require('../../middlewares/vendorSuspension');
+const { resetVendorDefaults } = require('../../utils/vendorDefaults');
 const { sendSuccess } = require('../../utils/response');
 const { authMiddleware } = require('../../middlewares/auth');
 const { notify } = require('../../utils/notify');
@@ -10,6 +13,7 @@ router.use(authMiddleware);
 
 const requireVendor = (req, res, next) => {
   if (!req.user.vendor) return next(ApiError.forbidden('Vendor account required'));
+  if (req.user.vendor.status === 'blacklisted') return next(ApiError.forbidden(VENDOR_RESTRICTION_MSG));
   if (req.user.vendor.status !== 'approved') return next(ApiError.forbidden('Vendor account is not approved'));
   next();
 };
@@ -98,6 +102,7 @@ router.get(
 router.post(
   '/requests/:id/accept',
   requireVendor,
+  assertNotSuspended,
   asyncHandler(async (req, res) => {
     const vendorId = req.user.vendor.id;
     const [rows] = await pool.query(`SELECT * FROM requests WHERE id = ? AND assigned_vendor_id = ?`, [req.params.id, vendorId]);
@@ -147,6 +152,7 @@ router.post(
     const [rows] = await pool.query(`SELECT * FROM requests WHERE id = ? AND assigned_vendor_id = ?`, [req.params.id, vendorId]);
     if (!rows.length) throw ApiError.notFound('Request not found');
     await pool.query('UPDATE requests SET status = ? WHERE id = ?', [status, req.params.id]);
+    if (status === 'completed') await resetVendorDefaults(vendorId);
     await pool.query(
       `INSERT INTO request_status_history (request_id, status, note, changed_by) VALUES (?, ?, ?, ?)`,
       [req.params.id, status, note || null, req.user.id]

@@ -18,6 +18,7 @@ router.use('/scrap-waste', require('../modules/scrap/routes.public'));
 router.use('/waste', require('../modules/waste/routes.public'));
 router.use('/admissions', require('../modules/admissions/routes.public'));
 router.use('/consult', require('../modules/doctor/routes.public'));
+router.use('/support', require('../modules/support/routes.public'));
 
 // Customer app
 router.use('/customer', require('../modules/requests/routes.customer'));
