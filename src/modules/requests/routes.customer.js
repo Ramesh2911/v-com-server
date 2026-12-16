@@ -586,11 +586,19 @@ router.get(
       [req.params.id]
     );
     const [quotations] = await pool.query(
-      `SELECT q.id, q.ticket_no, q.total_amount, q.status, q.created_at, v.business_name AS vendor_name
+      `SELECT q.*, v.business_name AS vendor_name, t.name AS technician_name
          FROM quotations q JOIN vendors v ON v.id = q.vendor_id
+         LEFT JOIN technicians t ON t.id = q.technician_id
         WHERE q.request_id = ? ORDER BY q.created_at DESC`,
       [req.params.id]
     );
+    const qIds = quotations.map((x) => x.id);
+    const [qItems] = qIds.length
+      ? await pool.query('SELECT * FROM quotation_items WHERE quotation_id IN (?) ORDER BY sort_order, id', [qIds])
+      : [[]];
+    quotations.forEach((x) => {
+      x.items = qItems.filter((i) => i.quotation_id === x.id);
+    });
     const [reqRow] = await withAttachments([row]);
     const [reviews] = await pool.query(
       `SELECT id, service_rating, service_comment, status, created_at, updated_at
