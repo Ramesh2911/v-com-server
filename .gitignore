@@ -3,4 +3,5 @@ uploads/**/*
 !uploads/**/.gitkeep
 *.log
 .DS_Store
+srv8001.*
 config.bat
