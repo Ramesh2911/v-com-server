@@ -190,8 +190,10 @@ const paths = {
   // ---- Notifications / support ----
   '/vendor/notifications': {
     get: { tags: ['Vendor'], summary: 'My notifications', security: security(), responses: { 200: ok(null, []) } },
-    post: { tags: ['Vendor'], summary: 'Mark read (body: ids)', security: security(), requestBody: body({ type: 'object', properties: { ids: { type: 'array', items: { type: 'integer' } } } }), responses: { 200: noContent('Read') } },
     delete: { tags: ['Vendor'], summary: 'Clear notifications', security: security(), responses: { 200: noContent('Cleared') } },
+  },
+  '/vendor/notifications/read': {
+    post: { tags: ['Vendor'], summary: 'Mark read (body: ids)', security: security(), requestBody: body({ type: 'object', properties: { ids: { type: 'array', items: { type: 'integer' } } } }), responses: { 200: noContent('Read') } },
   },
   '/vendor/support': {
     get: { tags: ['Vendor'], summary: 'Support tickets', security: security(), responses: { 200: okPaginated(null) } },
