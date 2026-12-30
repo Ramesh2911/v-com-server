@@ -5,3 +5,4 @@ uploads/**/*
 .DS_Store
 srv8001.*
 
+config.bat
